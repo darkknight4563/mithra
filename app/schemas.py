@@ -6,9 +6,9 @@ dashboard expects and provide the camelCase superset for controller state.
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import LogEvent, Miner, PlcReading
+from app.models import BessReading, GpuTierReading, LogEvent, Miner, PlcReading
 
 
 class ControllerStateOut(BaseModel):
@@ -35,6 +35,11 @@ class ControllerStateOut(BaseModel):
     latestHz: Optional[float] = None
     frequencyStatus: str = "N/A"
     fleetBackend: str = "SIMULATED"
+    controlPolicy: str = "legacy"
+    targetKw: Optional[float] = None
+    bessKw: Optional[float] = None
+    bessSocPct: Optional[float] = None
+    dataStale: bool = False
 
     @classmethod
     def from_state(cls, s) -> "ControllerStateOut":
@@ -54,6 +59,11 @@ class ControllerStateOut(BaseModel):
             latestHz=s.latest_hz,
             frequencyStatus=s.frequency_status,
             fleetBackend=s.fleet_backend,
+            controlPolicy=s.control_policy,
+            targetKw=s.target_kw,
+            bessKw=s.bess_kw,
+            bessSocPct=s.bess_soc_pct,
+            dataStale=s.data_stale,
         )
 
 
@@ -106,8 +116,51 @@ class ConfigUpdate(BaseModel):
 
     bufferFactor: Optional[float] = None
     hysteresis: Optional[float] = None
-    loopInterval: Optional[int] = None
-    loopIntervalSec: Optional[int] = None
+    loopInterval: Optional[int] = Field(None, ge=1)
+    loopIntervalSec: Optional[int] = Field(None, ge=1)
+
+
+class BessStateResponse(BaseModel):
+    """Battery driver state: backend, latest reading (None if no battery)."""
+
+    backend: str
+    reading: Optional[BessReading] = None
+    stale: bool = False
+
+
+class GpuTierStateResponse(BaseModel):
+    """GPU tier driver state, including an active pre-cap (W per GPU)."""
+
+    backend: str
+    reading: Optional[GpuTierReading] = None
+    stale: bool = False
+    precapW: Optional[float] = None
+
+
+class CapacityStateResponse(BaseModel):
+    """What the target policy sees: capacity, priority load and the target."""
+
+    controlPolicy: str
+    gensetRatedKw: float
+    gensetsInstalled: int
+    unitsOnline: Optional[int] = None  # None = not reported by the genset driver
+    fuelLimitedKw: Optional[float] = None  # None = not reported
+    capacityKw: float
+    priorityKw: float
+    priorityBasis: str  # "static" (RESERVED_PRIORITY_KW) or "measured" (GPU tier)
+    targetKw: Optional[float] = None  # last miner target (target policy only)
+
+
+class PrecapCommand(BaseModel):
+    """Body for a GPU pre-cap before a known AI load step."""
+
+    capW: Optional[float] = Field(None, gt=0)  # per GPU; omit for GPU_PRECAP_W
+
+
+class PrecapResponse(BaseModel):
+    """The per-GPU cap actually applied (clamped to the GPU's range)."""
+
+    capW: float
 
 
 class ScenarioCommand(BaseModel):

@@ -27,7 +27,7 @@ def _client_with(table: dict[int, list[int]]):
     """Mock client whose read_holding_registers answers from a register table."""
     client = MagicMock()
 
-    def read(register, count=1, slave=1):
+    def read(register, count=1, device_id=1):
         if register not in table:
             return _err()
         return _ok(table[register][:count])
@@ -125,3 +125,54 @@ def test_resolve_map_applies_overrides():
     assert resolve_map(s).kw_register == GENSET_MAPS["dse_gencomm"].kw_register
     with pytest.raises(ValueError):
         resolve_map(Settings(genset_map="nope"))
+
+
+# ---- capacity registers (target policy) ------------------------------------
+
+
+def test_capacity_registers_report_units_online_and_available_kw():
+    """Units online and per-unit available kW (summed) come from the map."""
+    cap_map = FULL_MAP.with_overrides(
+        units_online_register=40,
+        unit_available_kw_registers=(41, 42),
+        available_kw_scale=10.0,
+    )
+    table = {10: [0, 50_000], 20: [600], 30: [0], 40: [1], 41: [15000], 42: [0]}
+    r = ModbusGenset("h", 502, 1, cap_map, client=_client_with(table)).read_power()
+    assert r.status == "OK"
+    assert r.units_online == 1
+    assert r.fuel_limited_kw == pytest.approx(1500.0)  # unit 2 off the bus reads 0
+
+
+def test_capacity_fields_absent_without_registers():
+    """Maps without capacity registers leave the fields unreported (None)."""
+    table = {10: [0, 50_000], 20: [600], 30: [0]}
+    r = ModbusGenset("h", 502, 1, FULL_MAP, client=_client_with(table)).read_power()
+    assert r.units_online is None and r.fuel_limited_kw is None
+
+
+def test_resolve_map_capacity_overrides_from_settings():
+    """PLC_UNITS_ONLINE_REGISTER / PLC_UNIT_AVAILABLE_KW_REGISTERS reach the map."""
+    s = Settings(
+        genset_map="dse_gencomm",
+        plc_units_online_register=1100,
+        plc_unit_available_kw_registers="1101, 1102",
+        plc_available_kw_scale=10.0,
+    )
+    m = resolve_map(s)
+    assert m.units_online_register == 1100
+    assert m.unit_available_kw_registers == (1101, 1102)
+    assert m.available_kw_scale == 10.0
+    assert resolve_map(Settings(genset_map="dse_gencomm")).unit_available_kw_registers == ()
+
+
+def test_reads_use_the_pymodbus_3_13_keyword():
+    """The real client takes device_id=, not slave= (TypeError would kill the loop)."""
+    from unittest.mock import create_autospec
+
+    from pymodbus.client import ModbusTcpClient
+
+    client = create_autospec(ModbusTcpClient, instance=True)
+    client.read_holding_registers.return_value = _ok([1124])
+    ModbusGenset("h", 502, 1, GENSET_MAPS["generic"], client=client).read_power()
+    assert client.read_holding_registers.call_args.kwargs == {"count": 1, "device_id": 1}
