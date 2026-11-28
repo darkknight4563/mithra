@@ -11,6 +11,18 @@ shows it is overloaded. Below nominal-minus-add-margin no miner is added;
 below nominal-minus-shed-margin one miner is shed per tick regardless of kW;
 below nominal-minus-trip-margin the fail-safe fires.
 
+Control policies (CONTROL_POLICY): "legacy" is the behaviour above. "target"
+computes a miner power target from engine capacity, reserved priority load and
+battery discharge, sheds down to it in one tick and restores at a bounded ramp
+(see `_tick_target`). Both are supervisory: fast protection (81U relay on the
+miner feeder, grid-forming battery) is hardware and acts in milliseconds.
+
+With a GPU tier reading (target policy) the priority reserve is the measured
+AI-tier draw, never less than its enforced power limits, plus AUX_PRIORITY_KW.
+`precap_gpus` caps the GPUs before a known AI load step; each tick then
+releases the cap by at most GPU_RELEASE_STEP_KW when the engines and battery
+have room. GPU caps are never used as protection.
+
 The controller owns the single shared `ControllerState` the API reads, plus
 rolling buffers of recent readings (chart) and log events (activity feed).
 """
@@ -22,9 +34,11 @@ import statistics
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Deque, Literal
+from typing import Callable, Deque, Literal, Optional
 
-from app.models import ControllerState, LogEvent, PlcReading
+from app.models import BessReading, ControllerState, GpuTierReading, LogEvent, PlcReading
+from app.services.bess import BessInterface
+from app.services.gpu import GpuTierInterface
 from app.services.miners import MinerService
 from app.services.plc import PlcInterface, SimulatedPlc
 
@@ -33,6 +47,32 @@ Decision = Literal["ADD", "REMOVE", "NONE", "FAILSAFE"]
 # How far the latest reading can stray from the moving average before we call it
 # a fluctuation worth warning about.
 _FLUCTUATION_THRESHOLD = 0.05
+
+
+def _utcnow() -> datetime:
+    """Return the current time as a timezone-aware UTC datetime."""
+    return datetime.now(timezone.utc)
+
+
+def miner_target_kw(
+    capacity_kw: float,
+    *,
+    headroom: float,
+    reserved_kw: float,
+    fleet_max_kw: float,
+    mining_load_kw: float,
+    battery_deficit_kw: float = 0.0,
+) -> float:
+    """Miner power the bus can carry: headroom x capacity - reserved load.
+
+    A sustained battery discharge is a deficit the engines are not covering,
+    so the target is cut to at most the current miner load minus that
+    discharge. Clamped to [0, fleet_max_kw].
+    """
+    target = headroom * capacity_kw - reserved_kw
+    if battery_deficit_kw > 0:
+        target = min(target, mining_load_kw) - battery_deficit_kw
+    return max(0.0, min(target, fleet_max_kw))
 
 
 class Controller:
@@ -57,6 +97,22 @@ class Controller:
         hz_shed_margin: float = 1.0,
         hz_trip_margin: float = 2.5,
         fleet_backend: str = "SIMULATED",
+        control_policy: str = "legacy",
+        bess: Optional[BessInterface] = None,
+        genset_rated_kw: float = 0.0,
+        gensets_installed: int = 1,
+        reserved_priority_kw: float = 0.0,
+        restore_ramp_kw: float = 10.0,
+        stale_after_s: float = 30.0,
+        stale_target_kw: float = 0.0,
+        bess_discharge_threshold_kw: float = 5.0,
+        bess_discharge_seconds: float = 5.0,
+        bess_min_soc_pct: float = 20.0,
+        gpu: Optional[GpuTierInterface] = None,
+        aux_priority_kw: float = 0.0,
+        gpu_precap_w: float = 0.0,
+        gpu_release_step_kw: float = 50.0,
+        now: Callable[[], datetime] = _utcnow,
     ) -> None:
         """Wire the controller to a PLC and miner fleet with tuning params."""
         self.plc = plc
@@ -69,6 +125,26 @@ class Controller:
         self.hz_add_margin = hz_add_margin
         self.hz_shed_margin = hz_shed_margin
         self.hz_trip_margin = hz_trip_margin
+        self.control_policy = control_policy
+        self.bess = bess
+        self.genset_rated_kw = genset_rated_kw
+        self.gensets_installed = gensets_installed
+        self.reserved_priority_kw = reserved_priority_kw
+        self.restore_ramp_kw = restore_ramp_kw
+        self.stale_after_s = stale_after_s
+        self.stale_target_kw = stale_target_kw
+        self.bess_discharge_threshold_kw = bess_discharge_threshold_kw
+        self.bess_discharge_seconds = bess_discharge_seconds
+        self.bess_min_soc_pct = bess_min_soc_pct
+        self.gpu = gpu
+        self.aux_priority_kw = aux_priority_kw
+        self.gpu_precap_w = gpu_precap_w
+        self.gpu_release_step_kw = gpu_release_step_kw
+        self._now = now
+        self._discharge_since: Optional[datetime] = None
+        self._precap_w: Optional[float] = None  # commanded per-GPU cap while releasing
+        self.last_bess: Optional[BessReading] = None
+        self.last_gpu: Optional[GpuTierReading] = None
 
         self._avg: Deque[float] = deque(maxlen=avg_window)
         self.readings: Deque[PlcReading] = deque(maxlen=max_readings)
@@ -89,6 +165,7 @@ class Controller:
             active_miners=0,
             latest_plc_kw=0.0,
             fleet_backend=fleet_backend,  # type: ignore[arg-type]
+            control_policy=control_policy,  # type: ignore[arg-type]
         )
 
     # ---- logging ---------------------------------------------------------
@@ -163,6 +240,11 @@ class Controller:
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return "FAILSAFE"
 
+        if self.control_policy == "target":
+            decision = self._tick_target(reading, freq)
+            self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
+            return decision
+
         # 2 + 3. Smooth with a short moving average, then apply the buffer.
         self._avg.append(reading.generator_kw)
         avg = statistics.fmean(self._avg)
@@ -227,6 +309,217 @@ class Controller:
         self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
         return decision
 
+    # ---- "target" policy ---------------------------------------------------
+
+    def available_capacity_kw(self, reading: PlcReading) -> float:
+        """Online engine capacity: rating x online units, capped by fuel limit.
+
+        With no rating configured the measured generator kW stands in (the
+        simulator reports available power there; a live genset does not).
+        """
+        if self.genset_rated_kw > 0:
+            units = reading.units_online
+            if units is None:
+                units = self.gensets_installed
+            capacity = self.genset_rated_kw * units
+        else:
+            capacity = reading.generator_kw
+        if reading.fuel_limited_kw is not None:
+            capacity = min(capacity, reading.fuel_limited_kw)
+        return capacity
+
+    def _is_stale(
+        self, now: datetime, reading: PlcReading | BessReading | GpuTierReading
+    ) -> bool:
+        """Return True when ``reading`` is older than the staleness limit."""
+        return (now - reading.timestamp).total_seconds() > self.stale_after_s
+
+    def reading_is_stale(self, reading: PlcReading | BessReading | GpuTierReading) -> bool:
+        """Return True when ``reading`` is older than the staleness limit now."""
+        return self._is_stale(self._now(), reading)
+
+    def _battery_deficit_kw(self, now: datetime, bess: Optional[BessReading]) -> float:
+        """Battery discharge kW once it has stayed above threshold long enough."""
+        if bess is None or bess.power_kw <= self.bess_discharge_threshold_kw:
+            self._discharge_since = None
+            return 0.0
+        if self._discharge_since is None:
+            self._discharge_since = now
+        held = (now - self._discharge_since).total_seconds()
+        return bess.power_kw if held >= self.bess_discharge_seconds else 0.0
+
+    # ---- AI (GPU) tier ------------------------------------------------------
+
+    def _next_release(self, gpu: GpuTierReading) -> tuple[float, float]:
+        """Per-GPU cap and tier kW after the next release step."""
+        step_w = self.gpu_release_step_kw * 1000.0 / gpu.gpus
+        new_w = min(gpu.default_limit_w, self._precap_w + step_w)
+        return new_w, new_w * gpu.gpus / 1000.0
+
+    def priority_kw(self, gpu: Optional[GpuTierReading]) -> tuple[float, str]:
+        """Priority load the miners must leave room for, and its basis.
+
+        Without a fresh GPU reading: the static RESERVED_PRIORITY_KW. With one:
+        measured AI kW, but never less than the enforced power limits (a GPU
+        can step to its limit in milliseconds) or, during a pre-cap release,
+        the tier kW after the next step; plus AUX_PRIORITY_KW. If the backend
+        reports no limits the static figure stays a floor.
+        """
+        if gpu is None:
+            return self.reserved_priority_kw, "static"
+        if gpu.limit_kw is None:
+            return max(self.reserved_priority_kw, gpu.power_kw + self.aux_priority_kw), "measured"
+        ai = max(gpu.power_kw, gpu.limit_kw)
+        if self._precap_w is not None:
+            ai = max(gpu.power_kw, self._next_release(gpu)[1])
+        return ai + self.aux_priority_kw, "measured"
+
+    def precap_gpus(self, cap_w: Optional[float] = None) -> float:
+        """Cap every GPU before a known AI load step; return the cap applied (W).
+
+        For the job scheduler to call before a job starts. The cap is clamped
+        to [min limit, default limit]; 0/None means GPU_PRECAP_W, or the GPU
+        minimum if that is 0. While it is active miners are not restored, and
+        each target-policy tick raises the cap by at most GPU_RELEASE_STEP_KW
+        (tier total) when the bus can carry it. Not a protection function.
+        Raises ValueError if it cannot be applied.
+        """
+        if self.control_policy != "target":
+            raise ValueError("Pre-cap needs CONTROL_POLICY=target (it releases there)")
+        if self.gpu is None:
+            raise ValueError("No GPU tier configured")
+        gpu = self.gpu.read()
+        if self._is_stale(self._now(), gpu):
+            raise ValueError("GPU reading is stale")
+        if not gpu.gpus or gpu.min_limit_w is None or gpu.default_limit_w is None:
+            raise ValueError("GPU backend cannot set per-GPU limits")
+        watts = cap_w or self.gpu_precap_w or gpu.min_limit_w
+        watts = max(gpu.min_limit_w, min(watts, gpu.default_limit_w))
+        try:
+            self.gpu.set_power_limit_w(watts)
+        except Exception as exc:  # backend-specific: subprocess, NotImplemented...
+            raise ValueError(f"Setting GPU power limit failed: {exc}") from exc
+        self._precap_w = watts
+        self.state.gpu_precap_w = watts
+        self._log("INFO", f"GPU pre-cap {round(watts)} W x {gpu.gpus} GPUs")
+        return watts
+
+    def _release_gpu_cap(self, gpu: GpuTierReading, headroom_kw: float, load_kw: float) -> None:
+        """Raise the pre-cap one step if the new tier limit fits the headroom."""
+        new_w, new_kw = self._next_release(gpu)
+        if load_kw + self.aux_priority_kw + new_kw > headroom_kw:
+            return
+        try:
+            self.gpu.set_power_limit_w(new_w)
+        except Exception as exc:
+            self._log("WARN", f"GPU cap release failed, holding cap: {exc}")
+            return
+        if new_w >= gpu.default_limit_w:
+            self._precap_w = None
+            self._log("INFO", f"GPU cap released to default {round(new_w)} W")
+        else:
+            self._precap_w = new_w
+            self._log("INFO", f"GPU cap raised to {round(new_w)} W")
+        self.state.gpu_precap_w = self._precap_w
+
+    # ---- target tick ---------------------------------------------------------
+
+    def _tick_target(self, reading: PlcReading, freq: str) -> Decision:
+        """Shed to the miner power target in one tick; restore at a bounded ramp."""
+        now = self._now()
+        bess = self.bess.read() if self.bess is not None else None
+        gpu = self.gpu.read() if self.gpu is not None else None
+        self.last_bess, self.last_gpu = bess, gpu
+        if gpu is not None and self._is_stale(now, gpu):
+            gpu = None  # fall back to the static reserve; no cap release
+        priority, basis = self.priority_kw(gpu)
+        capacity = self.available_capacity_kw(reading)
+        miners = self.miners.list_miners()
+        # Lowest priority (highest number) last, so it is popped first.
+        committed = sorted(
+            (m for m in miners if m.status in ("ON", "BOOTING")), key=lambda m: m.priority
+        )
+        load = sum(m.power_kw for m in committed)
+        fleet_max = sum(m.power_kw for m in miners if m.status != "ERROR")
+
+        stale = self._is_stale(now, reading) or (
+            bess is not None and self._is_stale(now, bess)
+        )
+        deficit = self._battery_deficit_kw(now, bess)
+        if stale:
+            target = min(self.stale_target_kw, fleet_max)
+            self._log("WARN", "Readings stale - holding fleet at conservative target")
+        else:
+            target = miner_target_kw(
+                capacity,
+                headroom=self.buffer_factor,
+                reserved_kw=priority,
+                fleet_max_kw=fleet_max,
+                mining_load_kw=load,
+                battery_deficit_kw=deficit,
+            )
+            if freq == "LOW":
+                # Frequency disagrees with the target: shed one ramp step anyway.
+                target = max(0.0, min(target, load - self.restore_ramp_kw))
+
+        decision: Decision = "NONE"
+        shed_kw = 0.0
+        shed_n = 0
+        while committed and load > target:
+            victim = committed.pop()
+            self.miners.set_power(victim.id, "OFF")
+            load -= victim.power_kw
+            shed_kw += victim.power_kw
+            shed_n += 1
+        if shed_n:
+            if stale:
+                reason = "stale data"
+            elif deficit:
+                reason = f"battery discharging {round(deficit, 1)} kW"
+            elif freq == "LOW":
+                reason = f"under-frequency {reading.frequency_hz} Hz"
+            else:
+                reason = "capacity"
+            self._log(
+                "CRITICAL",
+                f"Shed {shed_n} miners ({round(shed_kw, 1)} kW) to target "
+                f"{round(target, 1)} kW ({reason})",
+            )
+            decision = "REMOVE"
+        bus_ok = (
+            not stale
+            and freq in ("OK", "N/A")
+            and (bess is None or (
+                bess.power_kw <= self.bess_discharge_threshold_kw
+                and bess.soc_pct >= self.bess_min_soc_pct
+            ))
+        )
+        if shed_n == 0 and bus_ok and self._precap_w is not None and gpu is not None:
+            # The AI tier comes back first; miners wait until the cap is released.
+            self._release_gpu_cap(gpu, self.buffer_factor * capacity, load)
+        elif shed_n == 0 and bus_ok and self._precap_w is None:
+            added = 0.0
+            for m in sorted((m for m in miners if m.status == "OFF"), key=lambda m: m.priority):
+                if added + m.power_kw > self.restore_ramp_kw:
+                    break
+                if load + m.power_kw > target * (1 - self.hysteresis):
+                    break
+                self.miners.set_power(m.id, "ON")
+                added += m.power_kw
+                load += m.power_kw
+            if added:
+                decision = "ADD"
+
+        self.state.target_kw = round(target, 2)
+        self.state.data_stale = stale
+        self.state.bess_kw = bess.power_kw if bess is not None else None
+        self.state.bess_soc_pct = bess.soc_pct if bess is not None else None
+        self.state.capacity_kw = round(capacity, 2)
+        self.state.priority_kw = round(priority, 2)
+        self.state.priority_basis = basis  # type: ignore[assignment]
+        self._update_state(available_power=target)
+        return decision
+
     @staticmethod
     def _ms(t0: float) -> float:
         """Return milliseconds elapsed since the perf-counter value ``t0``."""
@@ -254,7 +547,12 @@ class Controller:
             decision = self.tick()
             await self._emit()
             # 7. Stagger: pause a short beat after any change before continuing.
-            extra = self.stagger_seconds if decision in ("ADD", "REMOVE") else 0
+            # The target policy restores at a bounded ramp instead.
+            extra = (
+                self.stagger_seconds
+                if decision in ("ADD", "REMOVE") and self.control_policy == "legacy"
+                else 0
+            )
             wait = self.loop_interval + extra
             slept = 0.0
             while slept < wait and self._running and not self._paused:
@@ -429,6 +727,8 @@ def build_controller(
     settings, clock: Callable[[], float] = time.monotonic
 ) -> Controller:
     """Construct a Controller wired to the configured PLC and a fresh fleet."""
+    from app.services.bess import get_bess
+    from app.services.gpu import get_gpu_tier
     from app.services.plc import get_plc
 
     return Controller(
@@ -443,6 +743,21 @@ def build_controller(
         hz_shed_margin=settings.hz_shed_margin,
         hz_trip_margin=settings.hz_trip_margin,
         fleet_backend=settings.fleet_backend,
+        control_policy=settings.control_policy,
+        bess=get_bess(settings),
+        genset_rated_kw=settings.genset_rated_kw,
+        gensets_installed=settings.gensets_installed,
+        reserved_priority_kw=settings.reserved_priority_kw,
+        restore_ramp_kw=settings.restore_ramp_kw,
+        stale_after_s=settings.stale_after_s,
+        stale_target_kw=settings.stale_target_kw,
+        bess_discharge_threshold_kw=settings.bess_discharge_threshold_kw,
+        bess_discharge_seconds=settings.bess_discharge_seconds,
+        bess_min_soc_pct=settings.bess_min_soc_pct,
+        gpu=get_gpu_tier(settings),
+        aux_priority_kw=settings.aux_priority_kw,
+        gpu_precap_w=settings.gpu_precap_w,
+        gpu_release_step_kw=settings.gpu_release_step_kw,
     )
 
 

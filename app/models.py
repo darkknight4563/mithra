@@ -38,6 +38,32 @@ class PlcReading(CamelModel):
     # Electrical frequency of the islanded bus. None when the source (a bare
     # kW register, or an older simulator) does not report it.
     frequency_hz: Optional[float] = None
+    # Optional capacity inputs for the "target" control policy. None = not
+    # reported: all installed gensets are assumed online and no fuel limit.
+    # Controller inputs only: excluded from the /api/plc wire contract.
+    units_online: Optional[int] = Field(None, exclude=True)
+    fuel_limited_kw: Optional[float] = Field(None, exclude=True)
+
+
+class BessReading(CamelModel):
+    """A single reading from a grid-forming battery (BESS)."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    power_kw: float  # + discharging into the bus, - charging
+    soc_pct: float  # state of charge, 0-100
+
+
+class GpuTierReading(CamelModel):
+    """Power of the priority AI (GPU) tier, summed over the devices read."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    power_kw: float  # measured draw
+    # Sum of the enforced power limits: the most the tier can draw before
+    # the controller acts. None when the backend cannot read limits.
+    limit_kw: Optional[float] = None
+    gpus: int = 0  # devices behind the limits (0 = server-level reading)
+    min_limit_w: Optional[float] = None  # lowest settable per-GPU limit
+    default_limit_w: Optional[float] = None  # per-GPU limit to release back to
 
 
 class Miner(CamelModel):
@@ -73,6 +99,17 @@ class ControllerState(BaseModel):
     frequency_status: Literal["N/A", "OK", "HOLD", "LOW", "TRIP"] = "N/A"
     # Which fleet adapter is driving the miners.
     fleet_backend: Literal["SIMULATED", "CGMINER"] = "SIMULATED"
+    # "target" policy view (None / False under "legacy").
+    control_policy: Literal["legacy", "target"] = "legacy"
+    target_kw: Optional[float] = None  # miner power target this tick
+    bess_kw: Optional[float] = None
+    bess_soc_pct: Optional[float] = None
+    data_stale: bool = False
+    # Capacity and priority load the target was computed from (target policy).
+    capacity_kw: Optional[float] = None
+    priority_kw: Optional[float] = None
+    priority_basis: Literal["static", "measured"] = "static"
+    gpu_precap_w: Optional[float] = None  # per-GPU cap while a pre-cap releases
 
 
 class LogEvent(CamelModel):

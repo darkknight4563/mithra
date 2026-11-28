@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,6 +52,11 @@ class Settings(BaseSettings):
     plc_alarm_mask: int | None = None
     plc_kw_scale: float | None = None
     plc_kw_words: int | None = None  # 1 (16-bit) or 2 (32-bit)
+    # Optional capacity registers for the "target" policy (see genset.py for
+    # which DSE/ComAp fields usually carry them; verify on site).
+    plc_units_online_register: int | None = None  # count of sets on the bus
+    plc_unit_available_kw_registers: str = ""  # comma list, one per genset
+    plc_available_kw_scale: float | None = None  # raw / scale -> kW
 
     # Frequency governor (islanded bus protection). A loaded genset is protected
     # by frequency, not kW: under-frequency means the engine is overloaded.
@@ -71,7 +77,47 @@ class Settings(BaseSettings):
     # Control-loop tuning.
     buffer_factor: float = 0.90  # only schedule load up to this fraction of available power
     hysteresis: float = 0.05  # dead-band to avoid flapping miners on/off
-    loop_interval: int = 10  # seconds between control-loop iterations
+    # Seconds between control-loop iterations (minimum 1). Mithra is supervisory:
+    # sub-second protection is the 81U relay and the grid-forming battery.
+    loop_interval: int = Field(10, ge=1)
+
+    # Control policy. "legacy" = one miner per tick on smoothed kW + Hz bands.
+    # "target" = shed to a computed miner-power target in one tick, restore at
+    # a bounded ramp (see README "Control policies"). BUFFER_FACTOR is the
+    # headroom factor in both.
+    control_policy: Literal["legacy", "target"] = "legacy"
+    genset_rated_kw: float = 0.0  # per unit; 0 = use measured generator kW as capacity
+    gensets_installed: int = 1
+    reserved_priority_kw: float = 0.0  # max AI + aux load the miners must leave room for
+    restore_ramp_kw: float = 10.0  # max miner kW added per tick
+    stale_after_s: float = 30.0  # readings older than this are stale
+    stale_target_kw: float = 0.0  # conservative miner target while data is stale
+    # Battery (BESS) reading. NONE = no battery; SIMULATED = in-process fake;
+    # SUNSPEC = SunSpec Modbus TCP (models 1, 701, 713, 802; see bess.py).
+    bess_backend: Literal["NONE", "SIMULATED", "SUNSPEC"] = "NONE"
+    bess_discharge_threshold_kw: float = 5.0  # above this the battery counts as discharging
+    bess_discharge_seconds: float = 5.0  # sustained discharge this long = deficit, shed
+    bess_min_soc_pct: float = 20.0  # no restores below this state of charge
+    bess_host: str = "127.0.0.1"
+    bess_port: int = 502
+    bess_unit_id: int = 1
+    bess_sunspec_base: int = 40000  # SunSpec map start (0, 40000 or 50000)
+    # Model 802 W (DC) has no sign convention in the spec: +1 if the vendor
+    # reports discharge positive, -1 if negative. Only used without model 701.
+    bess_dc_power_sign: float = 1.0
+
+    # Priority AI (GPU) tier. NONE = no reading (RESERVED_PRIORITY_KW is used);
+    # SIMULATED = in-process fake; NVIDIA_SMI = nvidia-smi on GPU_SMI_COMMAND;
+    # REDFISH = BMC chassis power (read-only stub). See app/services/gpu.py.
+    gpu_backend: Literal["NONE", "SIMULATED", "NVIDIA_SMI", "REDFISH"] = "NONE"
+    gpu_smi_command: str = "nvidia-smi"  # e.g. "ssh gpu01 nvidia-smi"
+    gpu_redfish_url: str = ""  # https://bmc-host
+    gpu_redfish_chassis: str = ""  # comma list of Chassis ids
+    gpu_redfish_user: str = ""
+    gpu_redfish_password: str = ""
+    aux_priority_kw: float = 0.0  # cooling/controls added to measured GPU kW
+    gpu_precap_w: float = 0.0  # per-GPU pre-cap; 0 = the GPU's minimum limit
+    gpu_release_step_kw: float = 50.0  # max tier kW released per tick after a pre-cap
 
     @property
     def cors_origins_list(self) -> list[str]:

@@ -48,6 +48,14 @@ class RegisterMap:
     hz_scale: float = 10.0  # raw / hz_scale -> Hz
     alarm_register: Optional[int] = None
     alarm_mask: int = 0xFFFF  # any set bit under the mask == shutdown alarm
+    # Capacity inputs for the "target" policy, all optional (16-bit unsigned).
+    # units_online_register: count of sets closed onto the bus.
+    # unit_available_kw_registers: one register per genset holding the kW it
+    # can carry now (fuel- or derate-limited; must read 0 when the set is off
+    # the bus). Their sum is reported as fuel_limited_kw.
+    units_online_register: Optional[int] = None
+    unit_available_kw_registers: tuple[int, ...] = ()
+    available_kw_scale: float = 1.0  # raw / scale -> kW
     verified: bool = False
     notes: str = ""
 
@@ -71,6 +79,22 @@ class RegisterMap:
 # comap_intelig: ComAp InteliGen / InteliSys NT. ComAp maps are configurable
 #   per controller and exported from InteliConfig, so the preset only fixes
 #   the scale conventions (Hz x10, kW x1) and expects addresses via overrides.
+#
+# Capacity registers (units online, per-unit available kW) are NOT in any
+# preset: no address below has been confirmed, so they are set per site with
+# PLC_UNITS_ONLINE_REGISTER / PLC_UNIT_AVAILABLE_KW_REGISTERS. Where they
+# usually live (all VERIFY ON SITE against the controller's own export):
+#   * DSE 8x10 load-share sets on an MSC link report the number of sets on
+#     the bus, and each set's own kW rating / derate, in GenComm; a DSE 8x60
+#     bus controller sees the whole bus. Exact page and offset differ by
+#     model and firmware.
+#   * ComAp IG/IS-NT: the "Pwr management" value group (running nominal
+#     power, actual reserve) and the per-set nominal power; addresses come
+#     from the InteliConfig Modbus export of that controller.
+#   * Fuel-limited (available) kW is usually not a genset-controller value at
+#     all: lean-burn gas engines report derate through the engine control
+#     (e.g. Cat ADEM, INNIO DIA.NE) or the site PLC computes it from fuel
+#     pressure. Map whatever register the site PLC exposes for it.
 GENSET_MAPS: dict[str, RegisterMap] = {
     "generic": RegisterMap(
         name="generic",
@@ -119,6 +143,9 @@ def resolve_map(settings) -> RegisterMap:
             f"choose one of {sorted(GENSET_MAPS)}"
         ) from exc
     kw_register = settings.plc_kw_register if base.name == "generic" else None
+    available = tuple(
+        int(r) for r in settings.plc_unit_available_kw_registers.split(",") if r.strip()
+    )
     return base.with_overrides(
         kw_register=kw_register,
         kw_scale=settings.plc_kw_scale,
@@ -127,6 +154,9 @@ def resolve_map(settings) -> RegisterMap:
         hz_scale=settings.plc_hz_scale,
         alarm_register=settings.plc_alarm_register,
         alarm_mask=settings.plc_alarm_mask,
+        units_online_register=settings.plc_units_online_register,
+        unit_available_kw_registers=available or None,
+        available_kw_scale=settings.plc_available_kw_scale,
     )
 
 
@@ -201,7 +231,7 @@ class ModbusGenset(PlcInterface):
     def _read(self, register: int, count: int) -> list[int]:
         """Read ``count`` holding registers starting at ``register``."""
         result = self._client.read_holding_registers(
-            register, count=count, slave=self.unit_id
+            register, count=count, device_id=self.unit_id
         )
         if result.isError():
             raise ModbusIOException(f"Error response reading register {register}")
@@ -231,12 +261,26 @@ class ModbusGenset(PlcInterface):
         if self.map.alarm_register is not None:
             word = self._read(self.map.alarm_register, 1)[0]
             alarm = bool(word & self.map.alarm_mask)
+        units: Optional[int] = None
+        if self.map.units_online_register is not None:
+            units = self._read(self.map.units_online_register, 1)[0]
+        fuel_kw: Optional[float] = None
+        if self.map.unit_available_kw_registers:
+            raw = sum(self._read(r, 1)[0] for r in self.map.unit_available_kw_registers)
+            fuel_kw = raw / self.map.available_kw_scale
         self._last_good_kw = kw
         self._last_good_hz = hz
+        status = "OK"
         if alarm:
             self._logger.error("Genset shutdown alarm active (word masked non-zero)")
-            return PlcReading(generator_kw=round(kw, 2), status="FAULT", frequency_hz=hz)
-        return PlcReading(generator_kw=round(kw, 2), status="OK", frequency_hz=hz)
+            status = "FAULT"
+        return PlcReading(
+            generator_kw=round(kw, 2),
+            status=status,
+            frequency_hz=hz,
+            units_online=units,
+            fuel_limited_kw=fuel_kw,
+        )
 
     # ---- public -------------------------------------------------------
 

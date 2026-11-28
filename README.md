@@ -51,6 +51,58 @@ economics engine, and a live dashboard. MIT licensed.
   scripted demo, and the ROI panel with API-driven sliders and a
   print-to-PDF leave-behind.
 
+## Control policies
+
+Mithra is **supervisory**. It works from seconds to minutes. It is not
+protection and cannot be: on a two-genset island, losing one unit takes the
+bus down in about a third of a second, faster than any software loop plus
+miner API latency. Fast protection is **hardware**: an 81U under-frequency
+relay on the miner feeder and/or a grid-forming battery, acting in
+milliseconds. Size those first; Mithra then decides how much mining the site
+can carry and brings it back safely.
+
+`CONTROL_POLICY` selects the supervisory logic:
+
+* **`legacy`** (default): the behaviour described above. Smoothed generator
+  kW plus frequency bands, **one miner per tick**, 10 s loop. In the
+  synthetic island-bus model it loses the bus about 58 s into a fuel-gas sag
+  (3.0 to 1.8 MW over 60 s), and with a battery holding frequency up it never
+  sheds at all.
+* **`target`** (opt-in): each tick computes a miner power target,
+  `clamp(BUFFER_FACTOR × capacity − RESERVED_PRIORITY_KW − battery deficit, 0, fleet max)`,
+  where capacity is `GENSET_RATED_KW × units online` (all `GENSETS_INSTALLED`
+  if the source does not report it), capped by a fuel-limited figure if one
+  is reported. It sheds as many miners as needed **in one tick**, lowest
+  priority first. It restores at most `RESTORE_RAMP_KW` per tick, and only
+  when frequency is inside the add margin, the battery is not discharging
+  and its state of charge is at least `BESS_MIN_SOC_PCT`. A battery
+  discharging above `BESS_DISCHARGE_THRESHOLD_KW` for `BESS_DISCHARGE_SECONDS`
+  is treated as a deficit and shed, so a battery that hides the deficit
+  behind a steady frequency does not blind the loop. Readings older than
+  `STALE_AFTER_S` mean no restores and a shed to `STALE_TARGET_KW`. The
+  under-frequency trip and generator-fault failsafe are unchanged. In the
+  model a 1 s loop on this policy holds 59.90–60.10 Hz through the same sag
+  with no battery.
+
+`LOOP_INTERVAL` goes down to 1 s; the target policy is meant to run there.
+Without `GENSET_RATED_KW` the measured generator kW stands in for capacity,
+which is only meaningful in the simulator.
+
+Site drivers for the target policy (all off by default; see
+`docs/AI-TIER-REFERENCE.md` and `CHANGES-ai-tier.md`):
+
+* **Capacity:** `PLC_UNITS_ONLINE_REGISTER` and
+  `PLC_UNIT_AVAILABLE_KW_REGISTERS` add units online and per-unit available
+  kW to the genset `RegisterMap` (addresses verify-on-site).
+* **Battery:** `BESS_BACKEND=SUNSPEC` reads SunSpec Modbus (701 `W`, 713
+  `SoC`, fallback 802). `SIMULATED` is still there.
+* **AI tier:** `GPU_BACKEND=NVIDIA_SMI` (or `SIMULATED`, or the read-only
+  `REDFISH` stub). The priority reserve becomes the measured GPU kW, never
+  less than the enforced power limits, plus `AUX_PRIORITY_KW`, instead of
+  `RESERVED_PRIORITY_KW`. `POST /api/gpu/precap` caps the GPUs before a job
+  starts, and Mithra releases the cap by at most `GPU_RELEASE_STEP_KW` per
+  tick when the bus has room. **GPU caps are never protection.**
+
 ## What it is not (yet)
 
 * It has run against **simulated** hardware and mocked Modbus/CGMiner
@@ -104,6 +156,8 @@ app/
   services/
     controller.py         the loop: smoothing, hysteresis, frequency governor, failsafe, demo
     plc.py                PlcInterface, SimulatedPlc, single-register RealPlc
+    bess.py               BessInterface, SimulatedBess, SunSpecBess (battery power + SOC)
+    gpu.py                GPU tier: simulated, nvidia-smi, Redfish stub (power, caps)
     genset.py             ModbusGenset + RegisterMap presets (kW · Hz · alarms)
     miners.py             simulated fleet
     fleet.py              real fleet over the CGMiner/BOSminer/LuxOS API
@@ -118,7 +172,8 @@ scripts/verify_live.py    single-controller and demo checks against a live URL
 `GET /api/plc/latest` · `GET /api/miners` · `POST /api/miners/{id}/power` ·
 `GET /api/controller/state` · `PUT /api/controller/config` · `GET /api/logs` ·
 `POST /api/scenario` · `POST /api/demo/run` · `POST /api/demo/failsafe` · `GET /api/roi/defaults` ·
-`POST /api/roi/calculate` · `WS /ws` (snapshots every tick). Full schema at
+`POST /api/roi/calculate` · `GET /api/bess` · `GET /api/gpu` · `GET /api/capacity` ·
+`POST /api/gpu/precap` · `WS /ws` (snapshots every tick). Full schema at
 `/docs`.
 
 ## Deploy
