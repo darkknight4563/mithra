@@ -108,13 +108,23 @@ class Settings(BaseSettings):
 
     # Priority AI (GPU) tier. NONE = no reading (RESERVED_PRIORITY_KW is used);
     # SIMULATED = in-process fake; NVIDIA_SMI = nvidia-smi on GPU_SMI_COMMAND;
-    # REDFISH = BMC chassis power (read-only stub). See app/services/gpu.py.
-    gpu_backend: Literal["NONE", "SIMULATED", "NVIDIA_SMI", "REDFISH"] = "NONE"
+    # DCGM = NVIDIA DCGM Exporter /metrics + dcgmi config --set -P;
+    # REDFISH = BMC chassis power + PATCH power capping. See app/services/gpu.py.
+    gpu_backend: Literal["NONE", "SIMULATED", "NVIDIA_SMI", "DCGM", "REDFISH"] = "NONE"
     gpu_smi_command: str = "nvidia-smi"  # e.g. "ssh gpu01 nvidia-smi"
+    gpu_dcgm_exporter_urls: str = ""  # comma list, e.g. "http://gpu01:9400/metrics"
+    gpu_dcgm_hosts: str = ""  # comma list of nv-hostengine endpoints, e.g. "gpu01:5555"
+    gpu_dcgm_command: str = "dcgmi"  # dcgmi binary or prefix
+    gpu_dcgm_min_limit_w: float = 200.0  # fallback per-GPU min limit when not exported
+    gpu_dcgm_default_limit_w: float = 700.0  # fallback per-GPU default limit
     gpu_redfish_url: str = ""  # https://bmc-host
     gpu_redfish_chassis: str = ""  # comma list of Chassis ids
     gpu_redfish_user: str = ""
     gpu_redfish_password: str = ""
+    gpu_redfish_gpus_per_chassis: int = 8
+    gpu_redfish_chassis_base_w: float = 0.0
+    gpu_redfish_min_limit_w: float | None = None
+    gpu_redfish_default_limit_w: float | None = None
     aux_priority_kw: float = 0.0  # cooling/controls added to measured GPU kW
     gpu_precap_w: float = 0.0  # per-GPU pre-cap; 0 = the GPU's minimum limit
     gpu_release_step_kw: float = 50.0  # max tier kW released per tick after a pre-cap

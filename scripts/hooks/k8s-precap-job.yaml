@@ -1,0 +1,39 @@
+# Mithra Kubernetes Job template with pre-job GPU cap initContainer.
+# The initContainer calls POST /api/gpu/precap before the training container
+# launches so Mithra can hold the tier at its cap, shed interruptible miners
+# if needed, and release the cap in bounded steps (<= GPU_RELEASE_STEP_KW).
+#
+# Supervisory load shaping only — never a protection function.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: training-job-mithra-precap
+  namespace: ai-tier
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: mithra-precap
+          image: python:3.13-slim
+          command: ["python3", "-m", "app.hooks.precap", "--mode", "k8s"]
+          env:
+            - name: MITHRA_CONTROLLER_URL
+              value: "http://mithra-controller.site.svc.cluster.local:8000"
+            - name: MITHRA_PRECAP_W
+              value: "250"
+            - name: K8S_POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: K8S_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+      containers:
+        - name: trainer
+          image: nvcr.io/nvidia/pytorch:25.01-py3
+          command: ["python3", "train.py"]
+          resources:
+            limits:
+              nvidia.com/gpu: 8

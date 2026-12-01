@@ -6,6 +6,7 @@ import pytest
 
 from app.config import Settings
 from app.services.gpu import (
+    DcgmGpuTier,
     NvidiaSmiGpuTier,
     RedfishGpuTier,
     SimulatedGpuTier,
@@ -112,11 +113,122 @@ def test_redfish_sums_chassis_power_and_limits():
     assert g.read().limit_kw is None
 
 
-def test_redfish_errors_and_no_capping():
-    """A bad payload reads as stale; capping is not implemented."""
-    g = RedfishGpuTier("https://bmc", ["1"], get_json=lambda url: {"PowerControl": []})
+def test_redfish_errors_and_capping():
+    """Bad payload reads as stale; set_power_limit_w PATCHes chassis LimitInWatts."""
+    g_bad = RedfishGpuTier("https://bmc", ["1"], get_json=lambda url: {"PowerControl": []})
+    assert g_bad.read().timestamp.year == 1970
+
+    patches: list[tuple[str, dict]] = []
+    pages = {
+        "https://bmc/redfish/v1/Chassis/1/Power": _power(5200, 10000),
+        "https://bmc/redfish/v1/Chassis/2/Power": _power(4800, 10000),
+    }
+
+    def fake_patch(url: str, payload: dict) -> dict:
+        patches.append((url, payload))
+        return {}
+
+    g = RedfishGpuTier(
+        "https://bmc/",
+        ["1", "2"],
+        get_json=pages.__getitem__,
+        patch_json=fake_patch,
+        gpus_per_chassis=8,
+        chassis_base_w=600.0,
+        min_limit_w=200.0,
+        default_limit_w=700.0,
+    )
+    r = g.read()
+    assert r.gpus == 16
+    assert (r.min_limit_w, r.default_limit_w) == (200.0, 700.0)
+
+    g.set_power_limit_w(350.0)
+    # 600 W chassis base + 8 GPUs * 350 W = 3400 W per chassis.
+    expected_body = {
+        "PowerControl": [{"PowerLimit": {"LimitInWatts": 3400, "LimitException": "NoAction"}}]
+    }
+    assert patches == [
+        ("https://bmc/redfish/v1/Chassis/1/Power", expected_body),
+        ("https://bmc/redfish/v1/Chassis/2/Power", expected_body),
+    ]
+
+    # A failing PATCH propagates so the controller refuses/holds the cap.
+    def failing_patch(_url: str, _payload: dict) -> dict:
+        raise OSError("BMC unreachable")
+
+    g_err = RedfishGpuTier("https://bmc", ["1"], get_json=pages.__getitem__,
+                           patch_json=failing_patch)
+    with pytest.raises(OSError):
+        g_err.set_power_limit_w(300.0)
+
+
+DCGM_HOST1 = """
+# HELP DCGM_FI_DEV_POWER_USAGE Power draw (in W).
+DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-1",Hostname="gpu01"} 310.5
+DCGM_FI_DEV_POWER_USAGE{gpu="1",UUID="GPU-2",Hostname="gpu01"} 289.5
+DCGM_FI_DEV_ENFORCED_POWER_LIMIT{gpu="0",UUID="GPU-1"} 700.0
+DCGM_FI_DEV_ENFORCED_POWER_LIMIT{gpu="1",UUID="GPU-2"} 700.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN{gpu="0",UUID="GPU-1"} 200.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN{gpu="1",UUID="GPU-2"} 200.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX{gpu="0",UUID="GPU-1"} 700.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX{gpu="1",UUID="GPU-2"} 700.0
+"""
+
+DCGM_HOST2 = """
+DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-3",Hostname="gpu02"} 400.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT{gpu="0",UUID="GPU-3"} 650.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN{gpu="0",UUID="GPU-3"} 220.0
+DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX{gpu="0",UUID="GPU-3"} 650.0
+"""
+
+
+def test_dcgm_aggregates_multi_host_metrics_and_sets_caps():
+    """DcgmGpuTier sums Prometheus /metrics across hosts and runs dcgmi config --set -P."""
+    pages = {
+        "http://gpu01:9400/metrics": DCGM_HOST1,
+        "http://gpu02:9400/metrics": DCGM_HOST2,
+    }
+    run = FakeRun("")
+    g = DcgmGpuTier(
+        list(pages),
+        hosts=["gpu01:5555", "gpu02:5555"],
+        get_text=pages.__getitem__,
+        run=run,
+    )
+    r = g.read()
+    assert r.gpus == 3
+    assert r.power_kw == pytest.approx(1.0)  # 310.5 + 289.5 + 400.0 W
+    assert r.limit_kw == pytest.approx(2.05)  # 700 + 700 + 650 W
+    assert (r.min_limit_w, r.default_limit_w) == (220.0, 650.0)
+
+    g.set_power_limit_w(349.6)
+    assert run.calls == [
+        ["dcgmi", "config", "--host", "gpu01:5555", "--set", "-P", "350"],
+        ["dcgmi", "config", "--host", "gpu02:5555", "--set", "-P", "350"],
+    ]
+
+
+def test_dcgm_failures_read_as_stale_and_missing_hosts_refuses_cap():
+    """HTTP or parse errors return stale/last-good; missing DCGM hosts raises on cap."""
+    state = {"text": ""}
+
+    def fetch(_url: str) -> str:
+        if state["text"] == "ERR":
+            raise OSError("connection refused")
+        return state["text"]
+
+    g = DcgmGpuTier(["http://gpu01:9400/metrics"], hosts=[], get_text=fetch)
     assert g.read().timestamp.year == 1970
-    with pytest.raises(NotImplementedError):
+
+    state["text"] = DCGM_HOST1
+    good = g.read()
+    assert good.gpus == 2
+    assert good.power_kw == pytest.approx(0.6)
+
+    state["text"] = "ERR"
+    assert g.read().timestamp == good.timestamp
+
+    with pytest.raises(ValueError):
         g.set_power_limit_w(300.0)
 
 
@@ -126,6 +238,17 @@ def test_get_gpu_tier_backends():
     assert isinstance(get_gpu_tier(Settings(gpu_backend="SIMULATED")), SimulatedGpuTier)
     smi = get_gpu_tier(Settings(gpu_backend="NVIDIA_SMI", gpu_smi_command="sudo nvidia-smi"))
     assert isinstance(smi, NvidiaSmiGpuTier) and smi.command == ["sudo", "nvidia-smi"]
-    rf = get_gpu_tier(Settings(gpu_backend="REDFISH", gpu_redfish_url="https://b",
-                               gpu_redfish_chassis="a, b"))
+    dcgm = get_gpu_tier(
+        Settings(
+            gpu_backend="DCGM",
+            gpu_dcgm_exporter_urls="http://gpu01:9400/metrics, http://gpu02:9400/metrics",
+            gpu_dcgm_hosts="gpu01:5555, gpu02:5555",
+        )
+    )
+    assert isinstance(dcgm, DcgmGpuTier)
+    assert dcgm.exporter_urls == ["http://gpu01:9400/metrics", "http://gpu02:9400/metrics"]
+    assert dcgm.hosts == ["gpu01:5555", "gpu02:5555"]
+    rf = get_gpu_tier(
+        Settings(gpu_backend="REDFISH", gpu_redfish_url="https://b", gpu_redfish_chassis="a, b")
+    )
     assert isinstance(rf, RedfishGpuTier) and rf.chassis == ["a", "b"]
