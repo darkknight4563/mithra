@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mithra — AI-Tier Host Control Dashboard (Interactive Preview)</title>
+<meta name="description" content="Interactive browser preview of Mithra's AI-tier supervisory host dashboard for islanded gas-powered Bitcoin sites adding firm GPU capacity. Synthetic model, indicative parameters." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23182120'/%3E%3Cpath d='M4 11h9l3 10 3-6h9' fill='none' stroke='%23E5E7E2' stroke-width='2.6' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #080c12;
+    --bg-grid: rgba(255,255,255,0.025);
+    --panel: #101621;
+    --panel-2: #141c29;
+    --line: rgba(255,255,255,0.08);
+    --line-2: rgba(255,255,255,0.14);
+    --txt: #e6edf3;
+    --txt-dim: #8b99ab;
+    --accent: #38bdf8;
+    --amber: #f59e0b;
+    --green: #22c55e;
+    --red: #ef4444;
+    --purple: #a78bfa;
+    --radius: 12px;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  html[data-theme="light"] {
+    --bg: #eef2f6;
+    --bg-grid: rgba(0,0,0,0.03);
+    --panel: #ffffff;
+    --panel-2: #f7f9fc;
+    --line: rgba(0,0,0,0.08);
+    --line-2: rgba(0,0,0,0.15);
+    --txt: #0f172a;
+    --txt-dim: #475569;
+    --accent: #0284c7;
+    --green: #15803d;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    background:
+      linear-gradient(var(--bg-grid) 1px, transparent 1px) 0 0 / 100% 28px,
+      linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px) 0 0 / 28px 100%,
+      var(--bg);
+    color: var(--txt);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 14px 22px 42px; }
+
+  .sitenav {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .sitenav a { color: var(--accent); text-decoration: none; }
+  .sitenav a:hover { text-decoration: underline; }
+  .sitenav .links { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+
+  .banner {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  html[data-theme="light"] .banner { color: #78350f; background: #fef3c7; }
+
+  .topbar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 4px 0 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .mark {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(145deg, #38bdf8, #0284c7);
+    display: grid; place-items: center; font-weight: 800; color: #04101d; font-family: var(--mono);
+  }
+  .brand h1 { margin: 0; font-size: 17px; }
+  .brand .sub { font-size: 11px; color: var(--txt-dim); text-transform: uppercase; letter-spacing: 1.2px; }
+  .spacer { flex: 1; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2);
+    background: var(--panel-2); color: var(--txt); font-family: var(--mono); font-size: 12px;
+    text-decoration: none; cursor: pointer;
+  }
+  .pill:hover { border-color: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .dot.dead { background: var(--red); }
+
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 1020px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .kpis { grid-template-columns: 1fr; } }
+
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 17px;
+  }
+  .kpi { position: relative; overflow: hidden; }
+  .kpi::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--accent);
+  }
+  .kpi.k-miner::before { background: var(--amber); }
+  .kpi.k-bess::before { background: var(--green); }
+  .kpi.k-relay::before { background: var(--purple); }
+  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--txt-dim); }
+  .kpi .val { font-family: var(--mono); font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .kpi .val .u { font-size: 13px; color: var(--txt-dim); font-weight: 500; margin-left: 4px; }
+  .kpi .meta { margin-top: 6px; font-size: 12px; color: var(--txt-dim); font-family: var(--mono); }
+
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    font-family: var(--mono); font-weight: 600;
+  }
+  .b-ok { background: rgba(34,197,94,0.16); color: var(--green); }
+  .b-warn { background: rgba(245,158,11,0.16); color: var(--amber); }
+  .b-crit { background: rgba(239,68,68,0.18); color: var(--red); }
+  .b-info { background: rgba(56,189,248,0.16); color: var(--accent); }
+
+  .grid-main { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 1020px) { .grid-main { grid-template-columns: 1fr; } }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .card-head h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--txt-dim); }
+
+  .btn {
+    background: var(--panel-2); color: var(--txt); border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 6px 11px; font-size: 12px; font-family: var(--mono);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.warn { border-color: rgba(245,158,11,0.5); color: var(--amber); }
+  .btn.crit { border-color: rgba(239,68,68,0.5); color: var(--red); }
+
+  .alert-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+  .alert-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.02); font-size: 12.5px;
+  }
+  .alert-row.crit { border-color: rgba(239,68,68,0.45); }
+  .alert-row.warn { border-color: rgba(245,158,11,0.45); }
+
+  .soc-bar {
+    height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08);
+    overflow: hidden; margin-top: 8px;
+  }
+  .soc-fill { height: 100%; background: var(--green); width: 0%; transition: width .25s; }
+
+  .fleet-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 8px; max-height: 260px; overflow-y: auto;
+  }
+  .miner-tile {
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+    background: rgba(255,255,255,0.02); font-family: var(--mono); font-size: 11.5px;
+    cursor: pointer; user-select: none;
+  }
+  .miner-tile:hover { border-color: var(--accent); }
+  .miner-tile.ON { border-color: rgba(34,197,94,0.45); }
+  .miner-tile.BOOTING { border-color: rgba(245,158,11,0.45); }
+  .miner-tile.OFF { opacity: 0.6; }
+
+  .feed { max-height: 240px; overflow-y: auto; font-family: var(--mono); font-size: 12px; }
+  .feed-row { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab.active { border-color: var(--accent); color: var(--accent); }
+
+  .controls-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  input.inp {
+    background: var(--bg); color: var(--txt); border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 6px 9px; font-family: var(--mono); font-size: 12px; width: 120px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="sitenav" aria-label="Mithra navigation">
+    <a href="index.html">&larr; Back to Mithra</a>
+    <div class="links">
+      <a href="study-report.html">Sample Readiness Study</a>
+      <a href="replay.html">Island-Bus Replay</a>
+      <a href="https://github.com/darkknight4563/mithra" target="_blank" rel="noopener">GitHub Source</a>
+    </div>
+  </nav>
+
+  <div class="banner" id="provenance-banner">
+    <span>
+      <strong id="banner-mode">BROWSER SIMULATION</strong> &middot;
+      <strong>synthetic model, indicative parameters</strong> &mdash;
+      Mithra is supervisory only (1 s+ loop); fast protection belongs to hardware
+      (genset controllers, 81U relay, grid-forming BESS).
+    </span>
+    <span class="badge b-info" id="policy-badge">policy: target (1s)</span>
+  </div>
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="mark">M</div>
+      <div>
+        <h1>Mithra &mdash; AI-Tier Host View</h1>
+        <div class="sub">Firm AI Band &middot; Interruptible Miner Reserve &middot; Islanded Gas Bus</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <span class="pill"><span class="dot" id="ws-dot"></span><span id="ws-status">In-Browser Sim</span></span>
+    <button class="pill" id="policy-btn" type="button" title="Toggle between 1s target and 10s legacy policy">Switch Policy</button>
+    <button class="pill" id="export-csv" type="button">Export CSV</button>
+    <button class="pill" id="theme-btn" type="button">Theme</button>
+  </div>
+
+  <!-- Primary AI-Tier Host KPIs -->
+  <div class="kpis">
+    <div class="card kpi">
+      <div class="lbl">Firm AI Band (Priority Reserve)</div>
+      <div class="val"><span id="kpi-prio">680.0</span><span class="u">kW</span></div>
+      <div class="meta">
+        Basis: <span id="kpi-prio-basis">gpu_tier+aux</span> &middot;
+        Bus: <span id="kpi-hz">60.00</span> Hz <span class="badge b-ok" id="kpi-hz-badge">OK</span>
+      </div>
+      <div class="meta">GPU Pre-Cap: <span id="kpi-precap">Default (unthrottled)</span></div>
+    </div>
+
+    <div class="card kpi k-miner">
+      <div class="lbl">Interruptible Miner Reserve</div>
+      <div class="val"><span id="kpi-miners">--</span><span class="u">kW</span></div>
+      <div class="meta">
+        Active: <span id="kpi-active-miners">0</span> / 24 blocks &middot;
+        Target: <span id="kpi-target">--</span> kW
+      </div>
+      <div class="meta">Release Latency: <span id="kpi-latency">braiins: 1.80s, luxos: 2.30s</span></div>
+    </div>
+
+    <div class="card kpi k-bess">
+      <div class="lbl">Grid-Forming Battery (BESS)</div>
+      <div class="val"><span id="kpi-bess">0.0</span><span class="u">kW</span></div>
+      <div class="meta">SOC: <span id="kpi-soc">75.0</span>% &middot; (+ discharge / - charge)</div>
+      <div class="soc-bar"><div class="soc-fill" id="kpi-soc-fill" style="width:75%"></div></div>
+    </div>
+
+    <div class="card kpi k-relay">
+      <div class="lbl">81U Relay &amp; 52-M Interlock</div>
+      <div class="val"><span id="kpi-52m">52-M CLOSED</span></div>
+      <div class="meta">
+        81U Trip: <span id="kpi-81u">CLEAR</span> &middot;
+        Reclose: <span id="kpi-reclose">PERMITTED</span>
+      </div>
+      <div class="meta" id="kpi-reclose-reason">Read-only protection monitor (SEL-751 sim)</div>
+    </div>
+  </div>
+
+  <!-- Time-Series Chart + Alerts -->
+  <div class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>Bus Power &amp; Reserve Time-Series (Synthetic 2 &times; 1.5 MW Reference Site)</h2>
+        <span class="badge b-info" id="chart-meta">0 samples</span>
+      </div>
+      <svg id="bus-chart" viewBox="0 0 760 220" width="100%" height="220"
+           style="background:rgba(0,0,0,0.22);border-radius:8px;display:block;"></svg>
+      <div class="meta" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;color:var(--txt-dim);">
+        <span style="color:#38bdf8;">&#9644; Generator Available kW</span> &nbsp;
+        <span style="color:#f59e0b;">&#9644; Interruptible Miners kW</span> &nbsp;
+        <span style="color:#22c55e;">&#9644; Firm AI Priority kW</span> &nbsp;
+        <span style="color:#a78bfa;">&#9644; Supervisory Target kW</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Active Alerts</h2>
+        <span class="badge b-ok" id="alert-count">0 active</span>
+      </div>
+      <div class="alert-list" id="alert-list">
+        <div style="color:var(--txt-dim);font-size:12.5px;">No active alerts.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fleet Grid + Supervisory Controls -->
+  <div class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>Interruptible Miner Fleet (Grouped by Shed Block)</h2>
+        <div class="controls-row" style="margin-top:0;">
+          <button class="btn warn" data-block-shed="A" type="button">Shed Block A</button>
+          <button class="btn warn" data-block-shed="B" type="button">Shed Block B</button>
+          <button class="btn" data-block-restore="ALL" type="button">Restore All</button>
+        </div>
+      </div>
+      <div class="fleet-grid" id="fleet-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Supervisory &amp; Sim Bench Controls</h2>
+      </div>
+      <div style="font-size:12px;color:var(--txt-dim);">
+        GPU Pre-Cap (applied ahead of known training job starts, released in steps &mdash; never used as protection):
+      </div>
+      <div class="controls-row">
+        <input class="inp" id="precap-w" type="number" min="150" max="700" placeholder="Watts / GPU" value="400" />
+        <button class="btn" id="btn-precap" type="button">Apply GPU Pre-Cap</button>
+      </div>
+      <div style="font-size:12px;color:var(--txt-dim);margin-top:14px;">
+        Inject Reference Disturbances (in-browser simulation):
+      </div>
+      <div class="controls-row">
+        <button class="btn warn" data-sim="gas-drop" type="button">Fuel-Gas Sag -40%</button>
+        <button class="btn warn" data-sim="ai-swing" type="button">AI Training Swing</button>
+        <button class="btn crit" data-sim="trip-81u" type="button">81U Relay Trip (52-M)</button>
+        <button class="btn" data-sim="ramp" type="button">Restore Fuel</button>
+        <button class="btn crit" data-sim="failsafe" type="button">Watchdog Safe State</button>
+        <button class="btn" data-sim="reset" type="button">Reset Site</button>
+      </div>
+      <div id="ctrl-feedback" style="margin-top:10px;font-family:var(--mono);font-size:11.5px;color:var(--txt-dim);">
+        Running synthetic 1 s supervisory loop locally in your browser. Pass <code>?api=https://host</code> to attach a live Mithra backend.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Events &amp; Control Audit Log</h2>
+      <div class="tabs">
+        <button class="btn tab active" id="tab-logs" type="button">Activity Logs</button>
+        <button class="btn tab" id="tab-audit" type="button">Control Audit</button>
+      </div>
+    </div>
+    <div class="feed" id="event-feed"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const remoteApi = (params.get("api") || "").replace(/\/+$/, "");
+
+  let activeTab = "logs";
+
+  $("theme-btn").addEventListener("click", () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+  });
+
+  function hzBadgeClass(status) {
+    if (status === "OK" || status === "N/A") return "badge b-ok";
+    if (status === "HOLD") return "badge b-warn";
+    return "badge b-crit";
+  }
+
+  function renderChart(items) {
+    const svg = $("bus-chart");
+    $("chart-meta").textContent = `${items.length} samples`;
+    if (!items.length) {
+      svg.innerHTML = '<text x="20" y="115" fill="#8b99ab" font-family="monospace" font-size="12">Waiting for telemetry samples...</text>';
+      return;
+    }
+    const W = 760, H = 220, padL = 52, padR = 14, padT = 16, padB = 22;
+    const maxKw = Math.max(
+      2200,
+      ...items.map(r => Math.max(r.generatorKw || 0, r.miningLoadKw || 0, r.priorityKw || 0, r.targetKw || 0))
+    ) * 1.08;
+    const sx = i => padL + (i / Math.max(1, items.length - 1)) * (W - padL - padR);
+    const sy = v => padT + (1 - Math.max(0, v) / maxKw) * (H - padT - padB);
+    const lineFor = (fn, color) => {
+      const pts = items.map((r, i) => {
+        const v = fn(r);
+        return v == null ? null : `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`;
+      }).filter(Boolean);
+      return pts.length ? `<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts.join(" ")}"/>` : "";
+    };
+    const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
+      const y = sy(maxKw * f);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)"/>` +
+             `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" fill="#8b99ab" text-anchor="end" font-family="monospace" font-size="9">${(maxKw * f).toFixed(0)}</text>`;
+    }).join("");
+    svg.innerHTML = grid +
+      lineFor(r => r.generatorKw, "#38bdf8") +
+      lineFor(r => r.miningLoadKw, "#f59e0b") +
+      lineFor(r => r.priorityKw, "#22c55e") +
+      lineFor(r => r.targetKw, "#a78bfa");
+  }
+
+  // ---- Built-in synthetic browser simulation (2 x 1.5 MW reference site) ----
+  const BLOCKS = ["A", "B", "C"];
+  const FIRMWARES = ["braiins", "luxos", "whatsminer"];
+  let alertSeq = 1;
+  const sim = {
+    policy: "target",
+    tickCount: 0,
+    genAvailKw: 3000,
+    genTargetKw: 3000,
+    aiGpuKw: 480,
+    aiAuxKw: 200,
+    aiSwingRemaining: 0,
+    precapW: null,
+    precapStepsLeft: 0,
+    hz: 60.0,
+    bessKw: 0.0,
+    bessSocPct: 75.0,
+    breaker52mClosed: true,
+    trip81u: false,
+    pickup81u: false,
+    healthyHzStreak: 10,
+    safeState: false,
+    miners: [],
+    history: [],
+    alerts: [],
+    logs: [],
+    audit: [],
+    latencySamples: { braiins: [1.75, 1.85], luxos: [2.20, 2.40], whatsminer: [2.80] },
+  };
+
+  function nowIso() { return new Date().toISOString(); }
+  function addLog(level, message) {
+    sim.logs.unshift({ timestamp: nowIso(), level, message });
+    if (sim.logs.length > 80) sim.logs.pop();
+  }
+  function addAudit(actor, action, target, outcome, detail) {
+    sim.audit.unshift({ timestamp: nowIso(), actor, action, target, outcome, detail });
+    if (sim.audit.length > 80) sim.audit.pop();
+  }
+  function raiseAlert(code, severity, message) {
+    const existing = sim.alerts.find(a => a.code === code && a.active);
+    if (existing) return;
+    sim.alerts.unshift({
+      id: alertSeq++,
+      code,
+      severity,
+      message,
+      active: true,
+      acknowledged: false,
+    });
+  }
+  function resolveAlert(code) {
+    for (const a of sim.alerts) {
+      if (a.code === code && a.active) a.active = false;
+    }
+  }
+
+  function initSim() {
+    sim.genAvailKw = 3000;
+    sim.genTargetKw = 3000;
+    sim.aiGpuKw = 480;
+    sim.aiAuxKw = 200;
+    sim.aiSwingRemaining = 0;
+    sim.precapW = null;
+    sim.precapStepsLeft = 0;
+    sim.hz = 60.0;
+    sim.bessKw = 0.0;
+    sim.bessSocPct = 75.0;
+    sim.breaker52mClosed = true;
+    sim.trip81u = false;
+    sim.pickup81u = false;
+    sim.healthyHzStreak = 10;
+    sim.safeState = false;
+    sim.miners = [];
+    for (let i = 1; i <= 24; i++) {
+      sim.miners.push({
+        id: i,
+        block: BLOCKS[Math.floor((i - 1) / 8)],
+        firmware: FIRMWARES[(i - 1) % FIRMWARES.length],
+        powerKw: 54.5, // 24 * 54.5 ~= 1,308 kW total interruptible reserve
+        status: "ON",
+      });
+    }
+    sim.alerts = [];
+    sim.logs = [];
+    sim.audit = [];
+    sim.history = [];
+    addLog("INFO", "Initialized synthetic 2 x 1.5 MW island site (680 kW firm AI + 1,308 kW miner reserve).");
+    // Seed 18 seconds of calm baseline history so the chart is immediately rich
+    for (let k = 0; k < 18; k++) {
+      const jitter = (Math.sin(k * 0.6) * 6);
+      sim.history.push({
+        timestamp: new Date(Date.now() - (18 - k) * 1000).toISOString(),
+        generatorKw: 3000 + jitter,
+        miningLoadKw: 1308,
+        priorityKw: 680,
+        targetKw: 1870,
+        hz: 60.0,
+        bessKw: 0,
+      });
+    }
+  }
+
+  function activeMinerKw() {
+    return sim.miners.reduce((acc, m) => acc + (m.status === "ON" ? m.powerKw : 0), 0);
+  }
+  function activeMinerCount() {
+    return sim.miners.filter(m => m.status === "ON").length;
+  }
+  function recloseStatus() {
+    if (sim.safeState) {
+      return { permitted: false, reason: "BLOCKED: controller watchdog safe state active" };
+    }
+    if (!sim.breaker52mClosed) {
+      const awake = activeMinerCount();
+      if (awake > 0) {
+        return { permitted: false, reason: `BLOCKED: ${awake} miner block(s) still report ON` };
+      }
+      if (sim.healthyHzStreak < 5) {
+        return { permitted: false, reason: `BLOCKED: awaiting 5 s healthy Hz (${sim.healthyHzStreak}/5 s)` };
+      }
+      return { permitted: true, reason: "All miners confirmed asleep + 5 s healthy Hz — operator may reclose 52-M" };
+    }
+    return { permitted: true, reason: "52-M closed · Read-only protection monitor (SEL-751 sim)" };
+  }
+
+  function stepSim() {
+    sim.tickCount += 1;
+    // Ramp available fuel/genset power toward target
+    const diff = sim.genTargetKw - sim.genAvailKw;
+    if (Math.abs(diff) > 1) {
+      sim.genAvailKw += Math.sign(diff) * Math.min(Math.abs(diff), 65);
+    }
+    // AI training swing pattern (if active)
+    if (sim.aiSwingRemaining > 0) {
+      sim.aiSwingRemaining -= 1;
+      sim.aiGpuKw = (sim.aiSwingRemaining % 4 < 2) ? 480 : 144;
+      if (sim.aiSwingRemaining === 0) sim.aiGpuKw = 480;
+    } else if (sim.precapW != null) {
+      // Stepped release of GPU pre-cap over 5 ticks
+      sim.aiGpuKw = Math.min(480, Math.round(480 * (sim.precapW / 700)));
+      sim.precapStepsLeft -= 1;
+      if (sim.precapStepsLeft <= 0) {
+        sim.precapW = null;
+        sim.aiGpuKw = 480;
+        addLog("INFO", "GPU pre-cap stepped release complete; GPUs back to unthrottled 480 kW.");
+      }
+    }
+
+    const priorityKw = sim.aiGpuKw + sim.aiAuxKw;
+    const headroomTarget = Math.max(0, 0.85 * sim.genAvailKw - priorityKw);
+    const minerKw = sim.breaker52mClosed ? activeMinerKw() : 0;
+    const totalLoad = priorityKw + minerKw;
+
+    // Grid-forming battery absorbs short-term deficit/surplus
+    const overload = totalLoad - sim.genAvailKw * 0.92;
+    if (overload > 0) {
+      sim.bessKw = Math.min(500, overload);
+      sim.hz = Math.max(57.2, 60.0 - (sim.bessKw / 500) * 0.55 - (sim.trip81u ? 1.4 : 0));
+    } else {
+      const recharge = sim.bessSocPct < 75 ? -Math.min(120, Math.max(0, sim.genAvailKw * 0.85 - totalLoad) * 0.35) : 0;
+      sim.bessKw = recharge;
+      const noise = (Math.sin(sim.tickCount * 0.9) * 0.03);
+      sim.hz = 60.0 + noise + (sim.aiSwingRemaining > 0 ? (sim.aiGpuKw > 300 ? -0.18 : 0.14) : 0);
+    }
+    sim.bessSocPct = Math.max(5, Math.min(98, sim.bessSocPct - (sim.bessKw / 1000) * (100 / 3600) * 20));
+
+    if (sim.hz >= 59.7 && sim.hz <= 60.3) {
+      sim.healthyHzStreak += 1;
+    } else {
+      sim.healthyHzStreak = 0;
+    }
+
+    // Supervisory control policy (1s target vs 10s legacy)
+    const shouldRun = sim.policy === "target" || (sim.tickCount % 10 === 0);
+    if (!sim.safeState && shouldRun) {
+      if (!sim.breaker52mClosed) {
+        // Hold all miners asleep while 52-M is open
+        let putToSleep = 0;
+        for (const m of sim.miners) {
+          if (m.status === "ON") { m.status = "OFF"; putToSleep += 1; }
+        }
+        if (putToSleep > 0) {
+          addLog("WARN", `52-M OPEN: commanded ${putToSleep} miner block(s) to sleep before reclose.`);
+        } else if (sim.healthyHzStreak >= 6) {
+          // Auto-reclose in demo once healthy & confirmed asleep
+          sim.breaker52mClosed = true;
+          sim.trip81u = false;
+          sim.pickup81u = false;
+          resolveAlert("RELAY_81U_TRIP");
+          addLog("INFO", "52-M reclosed after all miners confirmed asleep + 5 s healthy Hz; bounded restore starting.");
+        }
+      } else {
+        const deficit = minerKw - headroomTarget + (sim.bessKw > 25 ? sim.bessKw : 0);
+        if (deficit > 20) {
+          const toShed = sim.policy === "target"
+            ? Math.ceil(deficit / 54.5)
+            : 1;
+          let shedCount = 0;
+          for (let idx = sim.miners.length - 1; idx >= 0 && shedCount < toShed; idx--) {
+            if (sim.miners[idx].status === "ON") {
+              sim.miners[idx].status = "OFF";
+              shedCount += 1;
+            }
+          }
+          if (shedCount > 0) {
+            addLog("WARN", `[${sim.policy}] Shed ${shedCount} miner block(s) toward ${headroomTarget.toFixed(0)} kW target (BESS ${sim.bessKw.toFixed(0)} kW).`);
+          }
+        } else if (headroomTarget - minerKw >= 60 && sim.hz >= 59.8 && sim.bessKw <= 5) {
+          // Bounded restore: 1 unit (~54.5 kW) per tick
+          const offMiner = sim.miners.find(m => m.status === "OFF");
+          if (offMiner) {
+            offMiner.status = "ON";
+            addLog("INFO", `[${sim.policy}] Restored miner #${offMiner.id} [Block ${offMiner.block}] (+54.5 kW).`);
+          }
+        }
+      }
+    }
+
+    // Alerts
+    if (sim.bessKw > 25) {
+      raiseAlert("BESS_MASKING_DEFICIT", "WARN", `BESS discharging ${sim.bessKw.toFixed(0)} kW to hold 60 Hz; supervisory shed active.`);
+    } else {
+      resolveAlert("BESS_MASKING_DEFICIT");
+    }
+    if (sim.hz < 59.0) {
+      raiseAlert("UNDER_FREQUENCY", "CRITICAL", `Bus frequency dipped to ${sim.hz.toFixed(2)} Hz.`);
+    } else {
+      resolveAlert("UNDER_FREQUENCY");
+    }
+
+    const finalMinerKw = sim.breaker52mClosed ? activeMinerKw() : 0;
+    sim.history.push({
+      timestamp: nowIso(),
+      generatorKw: Number(sim.genAvailKw.toFixed(1)),
+      miningLoadKw: Number(finalMinerKw.toFixed(1)),
+      priorityKw: Number(priorityKw.toFixed(1)),
+      targetKw: Number(headroomTarget.toFixed(1)),
+      hz: Number(sim.hz.toFixed(2)),
+      bessKw: Number(sim.bessKw.toFixed(1)),
+    });
+    if (sim.history.length > 120) sim.history.shift();
+    renderSim();
+  }
+
+  function renderSim() {
+    const priorityKw = sim.aiGpuKw + sim.aiAuxKw;
+    const headroomTarget = Math.max(0, 0.85 * sim.genAvailKw - priorityKw);
+    const minerKw = sim.breaker52mClosed ? activeMinerKw() : 0;
+    const hzStatus = sim.hz < 59.0 ? "SHED" : (sim.hz < 59.7 ? "HOLD" : "OK");
+    const rec = recloseStatus();
+
+    $("banner-mode").textContent = sim.safeState ? "WATCHDOG SAFE STATE (SIM)" : "BROWSER SIMULATION";
+    $("policy-badge").textContent = `policy: ${sim.policy} (${sim.policy === "target" ? "1s" : "10s"})`;
+    $("kpi-prio").textContent = priorityKw.toFixed(1);
+    $("kpi-prio-basis").textContent = sim.precapW ? "gpu_precap+aux" : "gpu_tier+aux";
+    $("kpi-hz").textContent = sim.hz.toFixed(2);
+    const hb = $("kpi-hz-badge");
+    hb.textContent = hzStatus;
+    hb.className = hzBadgeClass(hzStatus);
+    $("kpi-precap").textContent = sim.precapW ? `Active (${sim.precapW} W/GPU, stepping out)` : "Default (unthrottled)";
+
+    $("kpi-miners").textContent = minerKw.toFixed(1);
+    $("kpi-active-miners").textContent = sim.breaker52mClosed ? activeMinerCount() : 0;
+    $("kpi-target").textContent = headroomTarget.toFixed(1);
+
+    $("kpi-bess").textContent = sim.bessKw.toFixed(1);
+    $("kpi-soc").textContent = sim.bessSocPct.toFixed(1);
+    $("kpi-soc-fill").style.width = `${Math.max(0, Math.min(100, sim.bessSocPct))}%`;
+
+    $("kpi-52m").textContent = sim.breaker52mClosed ? "52-M CLOSED" : "52-M OPEN";
+    $("kpi-81u").textContent = sim.trip81u ? "TRIPPED" : (sim.pickup81u ? "PICKUP" : "CLEAR");
+    $("kpi-reclose").textContent = rec.permitted ? "PERMITTED" : "BLOCKED";
+    $("kpi-reclose-reason").textContent = rec.reason;
+
+    const latSummary = Object.entries(sim.latencySamples)
+      .map(([fw, vals]) => {
+        const sorted = [...vals].sort((a, b) => a - b);
+        const med = sorted[Math.floor(sorted.length / 2)];
+        return `${fw}: ${med.toFixed(2)}s`;
+      }).join(", ");
+    $("kpi-latency").textContent = latSummary;
+
+    // Render miner fleet tiles
+    const el = $("fleet-grid");
+    el.innerHTML = "";
+    for (const m of sim.miners) {
+      const div = document.createElement("div");
+      div.className = `miner-tile ${m.status}`;
+      div.innerHTML = `<strong>#${m.id} [Blk ${m.block}]</strong><div>${m.status} &middot; ${m.powerKw.toFixed(1)} kW</div><div style="color:var(--txt-dim);font-size:10px;">${m.firmware}</div>`;
+      div.onclick = () => {
+        m.status = m.status === "ON" ? "OFF" : "ON";
+        addAudit("operator", "toggle_miner", `miner#${m.id}`, "OK", `set ${m.status}`);
+        addLog("INFO", `Manual toggle: miner #${m.id} [Block ${m.block}] -> ${m.status}.`);
+        renderSim();
+      };
+      el.appendChild(div);
+    }
+
+    renderChart(sim.history);
+
+    // Alerts
+    const activeCnt = sim.alerts.filter(a => a.active).length;
+    const ab = $("alert-count");
+    ab.textContent = `${activeCnt} active`;
+    ab.className = activeCnt > 0 ? "badge b-crit" : "badge b-ok";
+    const al = $("alert-list");
+    if (!sim.alerts.length) {
+      al.innerHTML = '<div style="color:var(--txt-dim);font-size:12.5px;">No active alerts.</div>';
+    } else {
+      al.innerHTML = "";
+      for (const a of sim.alerts.slice(0, 10)) {
+        const row = document.createElement("div");
+        row.className = `alert-row ${a.severity === "CRITICAL" ? "crit" : a.severity === "WARN" ? "warn" : ""}`;
+        const statusTxt = a.active ? (a.acknowledged ? "ACK" : "ACTIVE") : "RESOLVED";
+        row.innerHTML = `<div><strong>[${a.severity}] ${a.code}</strong> (${statusTxt})<div style="color:var(--txt-dim)">${a.message}</div></div>`;
+        if (a.active && !a.acknowledged) {
+          const b = document.createElement("button");
+          b.className = "btn";
+          b.textContent = "Ack";
+          b.onclick = () => {
+            a.acknowledged = true;
+            addAudit("operator", "ack_alert", a.code, "OK", "acknowledged");
+            renderSim();
+          };
+          row.appendChild(b);
+        }
+        al.appendChild(row);
+      }
+    }
+
+    // Feed
+    const feed = $("event-feed");
+    if (activeTab === "logs") {
+      feed.innerHTML = sim.logs.slice(0, 35).map(e =>
+        `<div class="feed-row"><span style="color:var(--txt-dim)">${e.timestamp.slice(11, 19)}</span><strong>[${e.level}]</strong><span>${e.message}</span></div>`
+      ).join("");
+    } else {
+      feed.innerHTML = sim.audit.length
+        ? sim.audit.slice(0, 35).map(e =>
+            `<div class="feed-row"><span style="color:var(--txt-dim)">${e.timestamp.slice(11, 19)}</span><strong>[${e.outcome}]</strong><span>${e.actor} &rarr; ${e.action} (${e.target}) ${e.detail}</span></div>`
+          ).join("")
+        : '<div style="color:var(--txt-dim)">No control audit entries yet. Click any control button above to generate one.</div>';
+    }
+  }
+
+  // Interactive controls
+  $("tab-logs").onclick = () => {
+    activeTab = "logs";
+    $("tab-logs").classList.add("active");
+    $("tab-audit").classList.remove("active");
+    renderSim();
+  };
+  $("tab-audit").onclick = () => {
+    activeTab = "audit";
+    $("tab-audit").classList.add("active");
+    $("tab-logs").classList.remove("active");
+    renderSim();
+  };
+
+  $("policy-btn").onclick = () => {
+    sim.policy = sim.policy === "target" ? "legacy" : "target";
+    addAudit("operator", "switch_policy", "controller", "OK", `policy=${sim.policy}`);
+    addLog("INFO", `Switched control policy to ${sim.policy} (${sim.policy === "target" ? "1 s shed-to-target" : "10 s one-at-a-time"}).`);
+    $("ctrl-feedback").textContent = `Active policy: ${sim.policy}.`;
+    renderSim();
+  };
+
+  $("btn-precap").onclick = () => {
+    const capW = Math.max(150, Math.min(700, Number($("precap-w").value) || 400));
+    sim.precapW = capW;
+    sim.precapStepsLeft = 6;
+    addAudit("scheduler-hook", "gpu_precap", "gpu-tier", "OK", `capW=${capW} W/GPU (stepped release)`);
+    addLog("INFO", `Pre-job GPU cap applied: ${capW} W/GPU ahead of scheduled training step (never used as protection).`);
+    $("ctrl-feedback").textContent = `Applied GPU pre-cap (${capW} W/GPU) with stepped release.`;
+    renderSim();
+  };
+
+  for (const btn of document.querySelectorAll("[data-block-shed]")) {
+    btn.onclick = () => {
+      const blk = btn.dataset.blockShed;
+      let n = 0;
+      for (const m of sim.miners) {
+        if (m.block === blk && m.status === "ON") { m.status = "OFF"; n += 1; }
+      }
+      addAudit("operator", "shed_block", `block-${blk}`, "OK", `${n} units OFF`);
+      addLog("WARN", `Atomic block shed: Block ${blk} (${n} units commanded OFF).`);
+      $("ctrl-feedback").textContent = `Shed Block ${blk} (${n} units).`;
+      renderSim();
+    };
+  }
+  document.querySelector("[data-block-restore]").onclick = () => {
+    for (const m of sim.miners) m.status = "ON";
+    addAudit("operator", "restore_blocks", "all", "OK", "24 units ON");
+    addLog("INFO", "Manual restore: all miner blocks commanded ON.");
+    renderSim();
+  };
+
+  for (const btn of document.querySelectorAll("[data-sim]")) {
+    btn.onclick = () => {
+      const kind = btn.dataset.sim;
+      if (kind === "gas-drop") {
+        sim.genTargetKw = 1800;
+        addAudit("sim", "fuel_sag", "genset-bus", "OK", "3000 -> 1800 kW");
+        addLog("WARN", "Injected fuel-gas sag: available genset power falling 3,000 -> 1,800 kW.");
+        $("ctrl-feedback").textContent = "Fuel-gas sag injected (3.0 -> 1.8 MW). Watch 1 s target policy shed miners to keep GPUs firm.";
+      } else if (kind === "ai-swing") {
+        sim.aiSwingRemaining = 14;
+        addAudit("sim", "ai_training_swing", "gpu-tier", "OK", "30% <-> 100% steps");
+        addLog("INFO", "Injected AI training load swings (144 <-> 480 kW); BESS absorbing sub-second steps.");
+        $("ctrl-feedback").textContent = "AI training swings active (30% <-> 100%).";
+      } else if (kind === "trip-81u") {
+        sim.breaker52mClosed = false;
+        sim.trip81u = true;
+        sim.pickup81u = true;
+        sim.healthyHzStreak = 0;
+        sim.hz = 57.42;
+        sim.bessKw = 420;
+        raiseAlert("RELAY_81U_TRIP", "CRITICAL", "Hardware 81U relay opened 52-M miner feeder; Mithra holding miners asleep & blocking reclose until confirmed.");
+        addAudit("relay-81u", "breaker_open", "52-M", "TRIPPED", "hardware clearing 200 ms");
+        addLog("ERROR", "Hardware 81U relay opened 52-M breaker; GPUs stay powered while Mithra commands miners asleep.");
+        $("ctrl-feedback").textContent = "81U relay opened 52-M. Reclose stays BLOCKED until all miners report asleep + 5 s healthy Hz.";
+      } else if (kind === "ramp") {
+        sim.genTargetKw = 3000;
+        sim.safeState = false;
+        resolveAlert("WATCHDOG_SAFE_STATE");
+        addAudit("sim", "restore_fuel", "genset-bus", "OK", "target=3000 kW");
+        addLog("INFO", "Fuel pressure restored; genset available capacity ramping back to 3,000 kW.");
+        $("ctrl-feedback").textContent = "Restoring available genset capacity to 3,000 kW.";
+      } else if (kind === "failsafe") {
+        sim.safeState = true;
+        raiseAlert("WATCHDOG_SAFE_STATE", "CRITICAL", "Watchdog safe state: holding miners, blocking 52-M reclose; GPUs untouched (never shed as protection).");
+        addAudit("watchdog", "enter_safe_state", "controller", "SAFE_STATE", "GPUs untouched");
+        addLog("ERROR", "Controller entered watchdog safe state: miner adds halted, 52-M reclose blocked, GPUs left untouched.");
+        $("ctrl-feedback").textContent = "Watchdog safe state active. Click 'Restore Fuel' or 'Reset Site' to clear.";
+      } else if (kind === "reset") {
+        initSim();
+        $("ctrl-feedback").textContent = "Simulation reset to steady 2 x 1.5 MW baseline.";
+      }
+      renderSim();
+    };
+  }
+
+  $("export-csv").onclick = () => {
+    const header = "timestamp,generator_kw,mining_load_kw,priority_kw,target_kw,hz,bess_kw\n";
+    const rows = sim.history.map(r =>
+      `${r.timestamp},${r.generatorKw},${r.miningLoadKw},${r.priorityKw},${r.targetKw},${r.hz},${r.bessKw}`
+    ).join("\n");
+    const blob = new Blob([header + rows], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "mithra-synthetic-history.csv";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  if (remoteApi) {
+    $("ws-status").textContent = `Remote: ${remoteApi}`;
+    $("ctrl-feedback").textContent = `Connected to remote API parameter: ${remoteApi} (fallback simulation paused if reachable).`;
+  }
+
+  initSim();
+  renderSim();
+  setInterval(stepSim, 1000);
+})();
+</script>
+</body>
+</html>

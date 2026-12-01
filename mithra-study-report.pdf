@@ -1,0 +1,120 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 2379 >>
+stream
+BT
+50 750 Td
+/F2 16 Tf
+(Mithra AI-Tier Readiness Study - Reference Island Site \(Synthetic\)) Tj
+0 -21 Td
+/F2 10 Tf
+(PROVENANCE: SYNTHETIC MODEL, INDICATIVE PARAMETERS) Tj
+0 -15 Td
+/F1 9 Tf
+(Recording: 28.0 s | Median step: 20.0 ms | Gensets: 2 x 1500 kW @ 60 Hz) Tj
+0 -14 Td
+/F1 9 Tf
+() Tj
+0 -14 Td
+/F2 12 Tf
+(1. Calibrated Dynamic Parameters) Tj
+0 -17 Td
+/F1 10 Tf
+(  Inertia constant H           : 1.012 s \(462 windows\)) Tj
+0 -15 Td
+/F1 10 Tf
+(  Engine / governor lag Te     : 0.595 s \(ODE RMSE 0.35 kW\)) Tj
+0 -15 Td
+/F1 10 Tf
+(  Load acceptance \(ramp_up\)    : 0.250 pu/s) Tj
+0 -15 Td
+/F1 10 Tf
+(  Miner release latency        : 2.990 s \(1 events\)) Tj
+0 -15 Td
+/F1 10 Tf
+(  Priority load \(GPU + aux\)    : 480 + 200 kW) Tj
+0 -15 Td
+/F1 10 Tf
+(  Recommended BESS \(with 81U\)  : 500 kW) Tj
+0 -15 Td
+/F1 9 Tf
+() Tj
+0 -14 Td
+/F2 12 Tf
+(2. Disturbance Re-Runs \(app/sim/plant.py\)) Tj
+0 -17 Td
+/F1 9 Tf
+(  [FAIL] 1a. Genset trip ? Legacy 10 s, no BESS: LOST@2.32s | nadir 53.97 Hz, peak 60.00 Hz, BESS 0.00 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [PASS] 1b. Genset trip ? 81U relay + 1 s Mithra + 500 kW BESS: OK | nadir 57.42 Hz, peak 60.49 Hz, BESS 1.20 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [FAIL] 2a. AI swings \(30-100%\) ? No BESS: OK | nadir 59.02 Hz, peak 60.58 Hz, BESS 0.00 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [PASS] 2b. AI swings \(30-100%\) ? 81U + 1 s Mithra + 500 kW BESS: OK | nadir 59.71 Hz, peak 60.19 Hz, BESS 0.51 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [FAIL] 3a. Fuel-gas sag ? Legacy 10 s, no BESS: LOST@68.23s | nadir 54.00 Hz, peak 60.00 Hz, BESS 0.00 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [PASS] 3b. Fuel-gas sag ? 1 s target policy, no BESS: OK | nadir 59.90 Hz, peak 60.10 Hz, BESS 0.00 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+(  [PASS] 3c. Fuel-gas sag ? 81U + 1 s Mithra + 500 kW BESS: OK | nadir 59.91 Hz, peak 60.09 Hz, BESS 0.63 kWh) Tj
+0 -14 Td
+/F1 9 Tf
+() Tj
+0 -14 Td
+/F2 12 Tf
+(3. Safety Boundaries & Caveats) Tj
+0 -17 Td
+/F1 9 Tf
+(  - Mithra is supervisory only \(1 s+ loop\). Fast protection \(genset) Tj
+0 -14 Td
+/F1 9 Tf
+(    controllers, 81U relays, grid-forming BESS\) belongs to hardware.) Tj
+0 -14 Td
+/F1 9 Tf
+(  - GPU power caps are pre-job ramps only, never protection.) Tj
+0 -14 Td
+/F1 9 Tf
+(  - Provenance: synthetic model, indicative parameters.) Tj
+0 -14 Td
+/F1 9 Tf
+(  - Input trace is synthetic \(synthetic model, indicative parameters\). Do not use as field prote) Tj
+0 -14 Td
+ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000257 00000 n 
+0000000327 00000 n 
+0000000402 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+2832
+%%EOF

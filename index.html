@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mithra: a firm AI tier for Bitcoin hosts on islanded gas</title>
+<meta name="description" content="Mithra is the engineering and control partner that lets Bitcoin hosts on islanded or behind-the-meter gas add a firm AI tier, with their miners as its reserve. Work out your site's numbers with the host calculator.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#E5E7E2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141A1A" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23182120'/%3E%3Cpath d='M4 11h9l3 10 3-6h9' fill='none' stroke='%23E5E7E2' stroke-width='2.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=B612:wght@400;700&display=swap">
+<style>
+  :root{
+    --bg:#E5E7E2; --panel:#F1F2EE; --ink:#182120; --mute:#4A5553; --rule:#A8AEA7; --faint:#CDD1CB;
+    --blue:#1F5A93; --blue-tint:#DCE6EF; --red:#B3261E; --amber:#8A5800;
+    --s-ai:#2366A8; --s-mine:#C07514; --s-host:#7356B8; --s-mithra:#13866E;
+    --text:"Archivo",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+    --inst:"B612","Archivo",system-ui,sans-serif;
+    --wrap:1160px; --gut:clamp(18px,4vw,48px);
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#141A1A; --panel:#1E2625; --ink:#E2E6E1; --mute:#A2ADAA; --rule:#3E4A48; --faint:#2C3533;
+      --blue:#86B6E8; --blue-tint:#1D3142; --red:#F0796B; --amber:#E2A84E;
+      --s-ai:#4F8FD8; --s-mine:#D2892A; --s-host:#9479DA; --s-mithra:#22A586;
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 var(--text);font-variant-numeric:tabular-nums}
+  a{color:var(--blue);text-underline-offset:.18em}
+  a:hover{text-decoration-thickness:2px}
+  :focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:2px}
+  .skip{position:absolute;left:-999px;top:8px;background:var(--ink);color:var(--bg);padding:8px 12px;z-index:9}
+  .skip:focus{left:8px}
+  .wrap{max-width:var(--wrap);margin:0 auto;padding:0 var(--gut)}
+  h1,h2,h3{font-family:var(--text);font-stretch:78%;font-weight:640;letter-spacing:-.004em;margin:0}
+  h1{font-size:clamp(2.2rem,5.6vw,4.1rem);line-height:1.02;max-width:17ch;font-stretch:72%;font-weight:680}
+  h2{font-size:clamp(1.6rem,2.7vw,2.15rem);line-height:1.08;max-width:15ch}
+  h3{font-size:1.22rem;line-height:1.22}
+  p{margin:0 0 1em;max-width:66ch}
+  p:last-child{margin-bottom:0}
+  .mute{color:var(--mute)}
+  .small{font-size:.9rem}
+
+  /* header */
+  .top{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-top:18px;padding-bottom:18px;border-bottom:1px solid var(--rule)}
+  .mark{display:flex;align-items:center;gap:10px;font-stretch:78%;font-weight:700;font-size:1.4rem;color:var(--ink);text-decoration:none}
+  .mark svg{width:28px;height:28px;flex:none}
+  .top nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0;font-size:.95rem}
+  .top nav a{color:var(--ink);text-decoration:none}
+  .top nav a:hover{text-decoration:underline}
+
+  /* hero */
+  .hero{padding-top:clamp(32px,6vw,76px);padding-bottom:8px}
+  .lede{font-size:clamp(1.05rem,1.6vw,1.2rem);margin-top:22px;max-width:62ch}
+  .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+  .btn{display:inline-block;font:600 1rem/1 var(--text);padding:14px 20px;border-radius:3px;text-decoration:none;border:2px solid var(--ink);color:var(--ink)}
+  .btn.solid{background:var(--ink);color:var(--bg)}
+  .btn.solid:hover{background:var(--mute);border-color:var(--mute)}
+  .btn:not(.solid):hover{background:var(--panel)}
+
+  /* trip trace */
+  .trend{margin:clamp(36px,5vw,56px) 0 0;background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:clamp(16px,2.4vw,28px)}
+  .trend h2{font-size:1.25rem;max-width:none}
+  .plot{position:relative;margin:22px 0 0 48px;aspect-ratio:2.7/1}
+  .plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .grid line{stroke:var(--rule);stroke-width:1;vector-effect:non-scaling-stroke}
+  .grid .nom{stroke:var(--mute)}
+  .grid .trip{stroke:var(--amber);stroke-dasharray:5 4}
+  .pre{fill:none;stroke:var(--ink);stroke-width:2.75;vector-effect:non-scaling-stroke}
+  .lost{fill:none;stroke:var(--red);stroke-width:2.75;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+  .ride{fill:none;stroke:var(--blue);stroke-width:2.75;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+  .yl,.xl,.tag{position:absolute;font:400 .8rem/1.2 var(--inst);color:var(--mute);white-space:nowrap}
+  .yl{left:-48px;transform:translateY(-50%)}
+  .xl{top:calc(100% + 8px);transform:translateX(-50%)}
+  .xl.end{transform:translateX(-100%)}
+  .yl.trip{color:var(--amber)}
+  .tag{font:400 .9rem/1.3 var(--text);color:var(--ink);white-space:normal;width:max-content;max-width:34ch}
+  .tag b{font-weight:650}
+  .tag.r{color:var(--red)}
+  .tag.b{color:var(--blue)}
+  .dot{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--red);transform:translate(-50%,-50%);box-shadow:0 0 0 3px var(--panel)}
+  .reveal{position:absolute;top:-6px;bottom:-6px;right:-8px;left:calc(14.29% - 2px);background:var(--panel);transform-origin:100% 50%;animation:wipe 1.5s cubic-bezier(.3,.1,.3,1) .35s both}
+  @keyframes wipe{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+  .key{display:none;list-style:none;margin:40px 0 0;padding:0;font-size:.92rem}
+  .key li{display:flex;gap:10px;align-items:baseline;margin-top:8px}
+  .key i{flex:none;display:inline-block;width:20px;height:3px;transform:translateY(-4px)}
+  .trend figcaption{margin-top:44px;font-size:.92rem;color:var(--mute);max-width:80ch}
+
+  /* section frame */
+  .sec{padding-top:clamp(60px,8vw,104px)}
+  .sec>.wrap{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:clamp(20px,4vw,64px);align-items:start}
+  .sec .head{padding-top:18px}
+  .sec .head p{margin-top:12px;font-size:.95rem;color:var(--mute)}
+  .sec .body{border-top:2px solid var(--ink);padding-top:22px;min-width:0}
+  .sec.full>.wrap{display:block}
+  .sec.full .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px 40px;padding:0 0 18px}
+  .sec.full .head h2{max-width:24ch}
+  .sec.full .head p{margin:0;max-width:44ch}
+
+  /* where we fit */
+  .fit{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);margin-top:26px;align-items:start}
+  @media (min-width:981px){.sld{position:sticky;top:16px}}
+  .sld{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:14px;margin:0}
+  .sld svg{display:block;width:100%;height:auto}
+  .sld figcaption{font-size:.85rem;color:var(--mute);margin-top:8px}
+  .sld .w{stroke:var(--ink);stroke-width:2;fill:none}
+  .sld .busbar{stroke:var(--ink);stroke-width:7;stroke-linecap:square}
+  .sld .brk{fill:var(--panel);stroke:var(--ink);stroke-width:2}
+  .sld .box{fill:var(--panel);stroke:var(--ink);stroke-width:2}
+  .sld .t{font:700 22px var(--inst);fill:var(--ink)}
+  .sld .ts{font:400 18px var(--inst);fill:var(--mute)}
+  .sld .sig{stroke:var(--blue);stroke-width:2;stroke-dasharray:6 5;fill:none}
+  .sld .mbox{fill:var(--blue-tint);stroke:var(--blue);stroke-width:2.5}
+  .sld .mt{font:700 21px var(--inst);fill:var(--blue)}
+  .sld .own{fill:none;stroke:var(--mute);stroke-width:2;stroke-dasharray:3 5;opacity:0}
+  .sld [data-cat]{transition:opacity .15s}
+  .sld.focus [data-cat]{opacity:.28}
+  .sld.focus [data-cat].on{opacity:1}
+  .sld.focus .own:not(.on){opacity:0}
+  .sld.focus .own.on{opacity:1}
+  .cats{list-style:none;margin:0;padding:0}
+  .cats li{padding:14px 0 14px 14px;border-top:1px solid var(--rule);border-left:3px solid transparent;cursor:default}
+  .cats li:first-child{border-top:0;padding-top:4px}
+  .cats li.on{border-left-color:var(--ink)}
+  .cats h3{font-size:1.08rem;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+  .cats .rel{font:500 .8rem/1 var(--text);font-stretch:100%;padding:4px 7px;border:1px solid var(--rule);border-radius:2px;color:var(--mute)}
+  .cats .rel.with{border-color:var(--ink);color:var(--ink)}
+  .cats p{margin:4px 0 0;font-size:.97rem}
+  .cats .us{border-left-color:var(--blue);background:var(--blue-tint);padding-right:14px;border-top:0;margin-top:6px}
+  .cats .us h3{color:var(--blue)}
+  .cats li:focus-visible{outline-offset:-3px}
+
+  /* physics */
+  .events{list-style:none;margin:24px 0 0;padding:0}
+  .events li{display:grid;grid-template-columns:11.5rem minmax(0,1fr);gap:8px 28px;padding:20px 0;border-top:1px solid var(--rule)}
+  .events h3 small{display:block;font:400 .85rem/1.3 var(--inst);color:var(--mute);margin-top:6px}
+  .events p{margin:0}
+  .events .fig{font-family:var(--inst);font-size:.95em;white-space:nowrap}
+  .src{font-size:.9rem;color:var(--mute);margin-top:14px}
+  .speeds{margin-top:44px;padding-top:22px;border-top:1px solid var(--rule)}
+  .scale{margin:26px 0 0;padding:0}
+  .scale-track{position:relative;padding-top:30px}
+  .row{position:relative;margin-bottom:16px}
+  .row .lbl{position:relative;z-index:1;display:inline-block;font-size:.92rem;margin-bottom:6px;padding-right:8px;background:var(--bg)}
+  .row .bar{position:relative;height:14px}
+  .row .bar span{position:absolute;top:0;bottom:0;border-radius:2px}
+  .row.hw .bar span{background:var(--ink)}
+  .row.sw .bar span{background:var(--blue)}
+  .row.gpu .bar span{background:repeating-linear-gradient(90deg,var(--blue) 0 10px,transparent 10px 16px);opacity:.6}
+  .axis{position:relative;height:30px;border-top:1px solid var(--mute);margin-top:4px}
+  .axis span{position:absolute;top:0;font:400 .78rem var(--inst);color:var(--mute);transform:translateX(-50%);padding-top:8px;white-space:nowrap}
+  .axis span::before{content:"";position:absolute;left:50%;top:-1px;height:6px;border-left:1px solid var(--mute)}
+  .axis span:first-child{transform:none}
+  .axis span:first-child::before{left:0}
+  .axis span:last-child{transform:translateX(-100%)}
+  .axis span:last-child::before{left:100%}
+  .tripmark{position:absolute;top:0;bottom:30px;border-left:2px solid var(--red)}
+  .tripmark em{position:absolute;top:0;left:8px;z-index:1;background:var(--bg);padding-right:6px;font-style:normal;font-size:.85rem;color:var(--red);white-space:nowrap}
+  .scale figcaption{font-size:.9rem;color:var(--mute);margin-top:8px}
+  .layers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:32px}
+  .layer{border-top:3px solid var(--ink);padding-top:14px}
+  .layer.sw{border-color:var(--blue)}
+  .layer.gpu{border-top-style:dashed;border-color:var(--blue)}
+  .layer .when{font:400 .85rem var(--inst);color:var(--mute);margin:6px 0 10px}
+  .layer p{font-size:.97rem}
+  .never{color:var(--mute)}
+  .note{margin-top:28px;font-size:.96rem;padding:14px 18px;border:1px solid var(--rule);border-radius:3px;background:var(--panel)}
+  .replay{margin-top:22px}
+
+  /* calculator */
+  .calc{margin-top:24px;display:grid;grid-template-columns:minmax(0,22rem) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+  .inputs{background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:18px 18px 8px}
+  .inputs fieldset{border:0;margin:0 0 20px;padding:0}
+  .field{margin-bottom:20px}
+  .field label,.field legend{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-weight:600;font-size:.95rem;padding:0;width:100%}
+  .field output{font:700 1rem var(--inst);color:var(--ink);white-space:nowrap}
+  .field .hint{font-size:.82rem;color:var(--mute);margin:4px 0 0;line-height:1.35}
+  input[type=range]{width:100%;margin:10px 0 0;accent-color:var(--blue);height:28px}
+  .presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+  .presets label{display:block;font-weight:400;cursor:pointer}
+  .presets input{position:absolute;opacity:0;width:1px;height:1px}
+  .presets span{display:block;text-align:center;border:1.5px solid var(--rule);border-radius:3px;padding:8px 4px;font-size:.8rem;line-height:1.25;background:var(--bg)}
+  .presets span b{display:block;font:700 .95rem var(--inst)}
+  .presets input:checked+span{border-color:var(--blue);background:var(--blue-tint);color:var(--ink)}
+  .presets input:focus-visible+span{outline:3px solid var(--blue);outline-offset:2px}
+  .num{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .num input{width:7.5rem;font:700 1rem var(--inst);color:var(--ink);background:var(--bg);border:1.5px solid var(--rule);border-radius:3px;padding:8px 10px}
+  .num input:focus-visible{outline:3px solid var(--blue);outline-offset:1px}
+  .num input[aria-invalid=true]{border-color:var(--red)}
+  .err{color:var(--red);font-size:.85rem;margin:6px 0 0;min-height:0}
+  .check{display:flex !important;justify-content:flex-start !important;gap:10px !important;align-items:flex-start !important;font-weight:600;cursor:pointer}
+  .check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--blue);flex:none}
+  .reset{font:600 .9rem var(--text);background:none;border:0;color:var(--blue);text-decoration:underline;text-underline-offset:.18em;cursor:pointer;padding:6px 0;margin-bottom:10px}
+  .readout{min-width:0}
+  .verdict{border-left:4px solid var(--blue);padding:4px 0 4px 16px}
+  .verdict.neg{border-left-color:var(--red)}
+  .verdict .lab{font-size:.95rem;color:var(--mute);margin:0}
+  .big{font:700 clamp(2rem,4.6vw,3.1rem)/1.1 var(--inst);letter-spacing:-.01em;margin:4px 0 6px;overflow-wrap:anywhere}
+  .verdict.neg .big{color:var(--red)}
+  .say{font-weight:600;margin:0}
+  .verdict.neg .say{color:var(--red)}
+  .bars{margin:26px 0 6px}
+  .brow{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:12px;align-items:center;margin-bottom:10px}
+  .brow .bl{font-size:.85rem;color:var(--mute);line-height:1.2}
+  .track{display:flex;gap:2px;height:26px;position:relative}
+  .seg{display:block;height:100%;min-width:0;flex:none}
+  .seg:last-child{border-radius:0 4px 4px 0}
+  .s-ai{background:var(--s-ai)}
+  .s-mine{background:var(--s-mine)}
+  .s-host{background:var(--s-host)}
+  .s-mithra{background:var(--s-mithra)}
+  .gapnote{font-size:.85rem;color:var(--mute);margin:2px 0 0 calc(8.5rem + 12px)}
+  .ledger{width:100%;border-collapse:collapse;margin-top:18px;font-size:.97rem}
+  .ledger caption{text-align:left;font-weight:600;padding-bottom:6px;font-size:.95rem}
+  .ledger th,.ledger td{padding:9px 0;border-top:1px solid var(--rule);vertical-align:baseline}
+  .ledger th{text-align:left;font-weight:400;padding-right:12px}
+  .ledger td{text-align:right;font-family:var(--inst);white-space:nowrap}
+  .ledger .sum th,.ledger .sum td{border-top:2px solid var(--ink);font-weight:700}
+  .swatch{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:9px;transform:translateY(1px)}
+  .swatch.none{background:none}
+  .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;margin-top:22px}
+  .fact{border-top:1px solid var(--rule);padding-top:10px}
+  .fact .lab{font-size:.88rem;color:var(--mute);margin:0}
+  .fact .val{font:700 1.35rem/1.25 var(--inst);margin:4px 0 2px}
+  .fact p{font-size:.88rem;margin:0}
+  .fact .val small{font:400 .85rem var(--text);color:var(--mute)}
+  .assume{margin-top:28px;font-size:.88rem;color:var(--mute)}
+  .assume p{max-width:82ch}
+
+  /* deliver */
+  .steps{list-style:none;margin:0;padding:0;counter-reset:s}
+  .steps li{counter-increment:s;display:grid;grid-template-columns:3rem minmax(0,1fr) auto;gap:4px 18px;padding:22px 0;border-top:1px solid var(--rule)}
+  .steps li:first-child{border-top:0;padding-top:0}
+  .steps li::before{content:counter(s);font:700 1.9rem/1 var(--inst);color:var(--blue);grid-row:span 2}
+  .steps h3{margin-bottom:6px}
+  .steps .price{font:700 1.05rem/1.3 var(--inst);text-align:right;white-space:nowrap;grid-row:span 2}
+  .steps .price small{display:block;font:400 .82rem var(--text);color:var(--mute);white-space:normal;max-width:16rem;margin-left:auto}
+  .steps p{font-size:.98rem;grid-column:2}
+  .not{margin-top:12px;padding-top:18px;border-top:2px solid var(--ink)}
+  .not ul{margin:8px 0 0;padding-left:1.1em}
+  .not li{margin-bottom:6px;max-width:64ch}
+
+  /* built vs not */
+  .proof{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+  .proof h3{padding-bottom:10px;border-bottom:2px solid var(--ink);margin-bottom:4px}
+  .proof .no h3{border-bottom-color:var(--amber)}
+  .proof ul{list-style:none;margin:0;padding:0}
+  .proof li{padding:11px 0 11px 24px;border-bottom:1px solid var(--rule);position:relative;font-size:.98rem}
+  .proof li::before{content:"";position:absolute;left:2px;top:1.05em;width:11px;height:11px;border:2px solid var(--ink);border-radius:50%;background:var(--ink)}
+  .proof .no li::before{background:transparent;border-color:var(--amber)}
+  .proof code{font:400 .9em var(--inst)}
+
+  .bio{list-style:none;margin:0 0 1em;padding:0}
+  .bio li{padding:7px 0;border-bottom:1px solid var(--rule);max-width:64ch}
+
+  .contact .mail{font:700 clamp(1.25rem,3.6vw,2.1rem)/1.2 var(--text);font-stretch:78%;overflow-wrap:anywhere;display:inline-block;margin:6px 0 20px}
+  .send{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .send li{border-top:2px solid var(--ink);padding-top:10px;font-size:.96rem}
+  .send b{display:block;font-weight:650}
+
+  /* title block */
+  footer{margin-top:clamp(72px,9vw,112px);padding-bottom:40px}
+  .tblock{display:grid;grid-template-columns:1.1fr 1fr .6fr .9fr 2.4fr;border:2px solid var(--ink);font-size:.84rem}
+  .tblock div{padding:8px 10px;border-right:1px solid var(--ink);min-width:0}
+  .tblock div:last-child{border-right:0}
+  .tblock span{display:block;color:var(--mute);font-size:.76rem;margin-bottom:2px}
+  .tblock b{font:700 .92rem/1.3 var(--inst)}
+  .tblock .wide b{font:400 .86rem/1.4 var(--text)}
+  footer .fine{font-size:.84rem;color:var(--mute);margin-top:14px;max-width:96ch}
+
+  @media (max-width:980px){
+    .fit{grid-template-columns:minmax(0,1fr)}
+    .calc{grid-template-columns:minmax(0,1fr)}
+  }
+  @media (max-width:900px){
+    .sec>.wrap{grid-template-columns:minmax(0,1fr);gap:0}
+    .sec .head{padding:0 0 16px}
+    h2{max-width:22ch}
+    .layers{grid-template-columns:minmax(0,1fr);gap:24px}
+    .tblock{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .tblock div{border-bottom:1px solid var(--ink)}
+    .tblock div:nth-child(2n){border-right:0}
+    .tblock .wide{grid-column:1/-1;border-bottom:0}
+  }
+  @media (max-width:720px){
+    .top nav li:not(:last-child){display:none}
+    .plot{aspect-ratio:1.35/1;margin-left:44px}
+    .yl{left:-44px}
+    .tag{display:none}
+    .key{display:block}
+    .trend figcaption{margin-top:20px}
+    .events li{grid-template-columns:minmax(0,1fr)}
+    .proof{grid-template-columns:minmax(0,1fr)}
+    .send{grid-template-columns:minmax(0,1fr)}
+    .facts{grid-template-columns:minmax(0,1fr)}
+    .steps li{grid-template-columns:2.4rem minmax(0,1fr)}
+    .steps .price{grid-row:auto;grid-column:2;text-align:left}
+    .steps .price small{margin-left:0}
+    .brow{grid-template-columns:minmax(0,1fr);gap:4px}
+    .gapnote{margin-left:0}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .reveal{display:none}
+    html{scroll-behavior:auto}
+    .sld [data-cat]{transition:none}
+  }
+  @media print{
+    body{background:#fff}
+    .reveal,.top nav,.actions{display:none}
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="wrap top">
+  <a class="mark" href="#main" aria-label="Mithra, top of page">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="4" fill="currentColor"/><path d="M4 11h9l3 10 3-6h9" fill="none" style="stroke:var(--bg)" stroke-width="2.6" stroke-linejoin="round"/></svg>
+    Mithra
+  </a>
+  <nav aria-label="Sections">
+    <ul>
+      <li><a href="#fit">Where we fit</a></li>
+      <li><a href="#physics">The physics</a></li>
+      <li><a href="#calculator">Calculator</a></li>
+      <li><a href="#deliver">What we deliver</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="wrap hero" aria-labelledby="h1">
+    <h1 id="h1">A firm AI tier on your gas island, with your miners as its reserve.</h1>
+    <p class="lede">Mithra is the engineering and control partner for Bitcoin hosts on islanded and behind-the-meter gas. We size the protection and battery, commission the controls and license the software that keeps GPUs powered when an engine trips, a training job swings or the fuel gas sags. You keep the site and the miners. The GPUs belong to whoever finances them. Mithra owns neither.</p>
+    <div class="actions">
+      <a class="btn solid" href="#calculator">Run your site's numbers</a>
+      <a class="btn" href="study-report.html">Sample readiness study</a>
+      <a class="btn" href="dashboard.html">Interactive host dashboard</a>
+      <a class="btn" href="replay.html">Island-bus replay</a>
+    </div>
+
+    <figure class="trend" aria-labelledby="trend-title">
+      <h2 id="trend-title">One of two gensets trips. Here is the bus over the next three seconds.</h2>
+      <div class="plot" role="img" aria-label="Line chart of bus frequency after one of two gensets trips. With software curtailment only, frequency falls from 60 Hz to 54 Hz and the bus is lost at 0.32 seconds. With an 81U relay on the miner feeder, a 500 kW grid-forming battery and Mithra, frequency dips to 57.39 Hz and recovers to about 60.2 Hz. Synthetic model.">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <g class="grid">
+            <line class="nom" x1="0" y1="12.5" x2="100" y2="12.5"/>
+            <line class="trip" x1="0" y1="50" x2="100" y2="50"/>
+            <line class="trip" x1="0" y1="87.5" x2="100" y2="87.5"/>
+            <line x1="14.29" y1="0" x2="14.29" y2="100"/>
+            <line x1="0" y1="100" x2="100" y2="100"/>
+          </g>
+          <path class="pre" d="M0 12.5 L14.29 12.5"/>
+          <path class="ride" d="M14.29 12.5 L14.29 13 L15.71 23.1 L17.14 29.76 L18.57 35.53 L20 40.94 L21.7 45.13 L22.86 31.43 L24.29 19.79 L25.71 9.74 L27.14 6.37 L28.57 7.07 L30 8.34 L31.43 9.02 L32.86 9.25 L35.71 9.48 L40 9.76 L45.71 9.93 L50 9.99 L57.14 10.06 L64.29 10.11 L71.43 10.15 L78.57 10.19 L85.71 10.23 L92.86 10.27 L100 10.31"/>
+          <path class="lost" d="M14.29 12.5 L14.29 13 L15.71 25.33 L17.14 37.43 L18.57 49.3 L20 60.93 L21.43 72.33 L22.86 83.49 L23.43 87.5"/>
+        </svg>
+        <span class="yl" style="top:12.5%">60 Hz</span>
+        <span class="yl trip" style="top:50%">57 Hz</span>
+        <span class="yl trip" style="top:87.5%">54 Hz</span>
+        <span class="xl" style="left:14.29%">trip</span>
+        <span class="xl" style="left:42.86%">1 s</span>
+        <span class="xl" style="left:71.43%">2 s</span>
+        <span class="xl end" style="left:100%">3 s</span>
+        <span class="dot" style="left:23.43%;top:87.5%"></span>
+        <span class="tag r" style="left:26%;top:72%"><b>Software curtailment only:</b> bus lost at 0.32 s, AI load dropped</span>
+        <span class="tag b" style="left:31%;top:22%"><b>81U relay, 500 kW battery and Mithra:</b> nadir 57.39 Hz, rides through</span>
+        <div class="reveal" aria-hidden="true"></div>
+      </div>
+      <ul class="key">
+        <li><i style="background:var(--red)"></i><span><b>Software curtailment only:</b> bus lost at 0.32 s, AI load dropped</span></li>
+        <li><i style="background:var(--blue)"></i><span><b>81U relay, 500 kW battery and Mithra:</b> nadir 57.39 Hz, rides through</span></li>
+      </ul>
+      <figcaption>Synthetic model, not a site measurement. Reference site: two 1.5 MW lean-burn gas gensets at 60 Hz, no grid, 680 kW of priority AI load (256 GPUs plus cooling) and 1.31 MW of Bitcoin miners. Dashed lines are typical genset under-frequency trips: below 57 Hz for 2 s, or below 54 Hz at once.</figcaption>
+    </figure>
+  </section>
+
+  <section class="sec full" id="fit" aria-labelledby="fit-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 id="fit-h">Where Mithra fits</h2>
+        <p>Select a category to see where it sits on a site.</p>
+      </div>
+      <div class="body">
+        <p>Four kinds of company are bringing AI to cheap power. None of them is built for a host who already runs Bitcoin on an islanded gas bus and wants to add GPUs without handing the site over. That host is who we work for, alongside the builders and GPU channels already in the picture.</p>
+        <div class="fit">
+          <figure class="sld" id="sld" aria-labelledby="sld-cap">
+            <svg viewBox="0 0 560 440" role="img" aria-labelledby="sld-title">
+              <title id="sld-title">Single-line diagram of an islanded Bitcoin site with an AI tier: two gensets and a battery feed the site bus; the bus feeds a miner feeder with an 81U relay and an AI feeder with GPU servers; the grid tie is open; Mithra's supervisory control sits above and signals the gensets, battery, miners and GPUs.</title>
+              <rect class="own" data-cat="owners" x="6" y="84" width="548" height="348" rx="6"/>
+              <g data-cat="mithra">
+                <rect class="mbox" x="20" y="10" width="520" height="56" rx="3"/>
+                <text class="mt" x="280" y="45" text-anchor="middle">Mithra supervisory control</text>
+                <path class="sig" d="M90 66V112 M180 66V112 M285 66V114 M30 66V376H50 M455 66V340"/>
+              </g>
+              <g data-cat="builders">
+                <circle class="box" cx="90" cy="140" r="28"/><text class="t" x="90" y="147" text-anchor="middle">G1</text>
+                <circle class="box" cx="180" cy="140" r="28"/><text class="t" x="180" y="147" text-anchor="middle">G2</text>
+                <rect class="box" x="243" y="114" width="84" height="52" rx="2"/><text class="t" x="285" y="147" text-anchor="middle">BESS</text>
+                <path class="w" d="M90 168V250 M180 168V250 M285 166V250"/>
+                <rect class="brk" x="83" y="198" width="14" height="14"/><rect class="brk" x="173" y="198" width="14" height="14"/><rect class="brk" x="278" y="198" width="14" height="14"/>
+                <rect class="box" x="74" y="284" width="46" height="26" rx="2"/><text class="ts" x="97" y="304" text-anchor="middle">81U</text>
+                <path class="w" d="M120 297H143" stroke-dasharray="4 3"/>
+              </g>
+              <g data-cat="host">
+                <line class="busbar" x1="50" y1="250" x2="520" y2="250"/>
+                <text class="ts" x="275" y="284" text-anchor="middle">islanded site bus</text>
+                <path class="w" d="M150 250V340"/>
+                <rect class="brk" x="143" y="290" width="14" height="14"/>
+                <rect class="box" x="50" y="340" width="200" height="76" rx="3"/>
+                <text class="t" x="150" y="372" text-anchor="middle">Bitcoin miners</text>
+                <text class="ts" x="150" y="399" text-anchor="middle">the reserve</text>
+              </g>
+              <g data-cat="channels">
+                <path class="w" d="M400 250V340"/>
+                <rect class="brk" x="393" y="290" width="14" height="14"/>
+                <rect class="box" x="300" y="340" width="200" height="76" rx="3"/>
+                <text class="t" x="400" y="372" text-anchor="middle">GPU servers</text>
+                <text class="ts" x="400" y="399" text-anchor="middle">the firm tier</text>
+              </g>
+              <g data-cat="grid">
+                <path class="w" d="M512 250V196 M512 196L536 166 M512 156V122"/>
+                <text class="ts" x="554" y="112" text-anchor="end">grid</text>
+                <text class="ts" x="504" y="190" text-anchor="end">open</text>
+              </g>
+            </svg>
+            <figcaption id="sld-cap">Blue dashed lines are Mithra's control signals. Protection (the 81U relay, battery and genset controls) acts on its own, without Mithra.</figcaption>
+          </figure>
+
+          <ul class="cats" id="cats">
+            <li tabindex="0" data-cat="owners">
+              <h3>Owner-operators <span class="rel">Different job</span></h3>
+              <p>Build, own and run their own compute sites and sell the capacity to AI buyers. They want the site. We help you keep yours.</p>
+            </li>
+            <li tabindex="0" data-cat="builders">
+              <h3>Modular builders <span class="rel with">We work with</span></h3>
+              <p>Sell gensets, power skids, containers and mining load centres. We specify the relay, battery and controls around their equipment, whichever brand you run.</p>
+            </li>
+            <li tabindex="0" data-cat="grid">
+              <h3>Grid-flexibility software <span class="rel">Different job</span></h3>
+              <p>Makes grid-connected AI sites flexible for the utility. On an island there is no grid to flex against, so your miners take that role.</p>
+            </li>
+            <li tabindex="0" data-cat="channels">
+              <h3>GPU channels <span class="rel with">We work with</span></h3>
+              <p>Plan, finance and operate GPUs for site owners and bring the tenants. They bring the GPUs and demand. We make your power firm enough to sign for.</p>
+            </li>
+            <li tabindex="0" data-cat="mithra" class="us">
+              <h3>Mithra</h3>
+              <p>The control layer for Bitcoin islands that already run. Vendor-neutral across gensets, batteries and miner firmware, with the miners as the reserve and the island-bus engineering shown in the open.</p>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="physics" aria-labelledby="physics-h">
+    <div class="wrap">
+      <div class="head"><h2 id="physics-h">Three events decide whether GPUs can live on your bus</h2></div>
+      <div class="body">
+        <p>Miners tolerate a bad second. GPUs under a training contract do not. With no grid behind the gensets, any gap between generation and load shows up as bus frequency within milliseconds, long before it shows up as missing kWh.</p>
+        <ul class="events">
+          <li>
+            <h3>Genset trip<small>decided in 0.32 s</small></h3>
+            <p>When one of two engines trips, the survivor faces 1,985 kW against a 1,500 kW rating and the bus is lost in <span class="fig">0.32 s</span>. No curtailment command to the miners lands in that window, at any API latency from 0.25 to 10 s. This is a hardware job: an 81U relay on the miner feeder plus about 400 kW of grid-forming battery, or about 700 kW of battery without the relay.</p>
+          </li>
+          <li>
+            <h3>AI training swings<small>every few seconds</small></h3>
+            <p>Synchronous training steps move a 480 kW GPU block between 30 % and 100 % of its draw. Lean-burn engines answer in seconds, so with no battery the bus swings between <span class="fig">59.1 and 60.6 Hz</span> on every step, enough to trip a tight relay on routine work. A 500 kW battery holds it near 59.8 to 60.2 Hz.</p>
+          </li>
+          <li>
+            <h3>Fuel-gas sag<small>over about a minute</small></h3>
+            <p>Available output falls from 3.0 to 1.8 MW over 60 s. A 10 s loop that sheds one miner at a time loses the bus <span class="fig">58 s</span> in. A 1 s loop that sheds straight to the engines' headroom holds <span class="fig">59.9 to 60.1 Hz</span> with no battery. That 1 s layer is Mithra.</p>
+          </li>
+        </ul>
+        <p class="src">All figures from Mithra's synthetic island-bus model of the reference site above. A real site will differ; measuring how is the first step of every engagement.</p>
+
+        <div class="speeds">
+          <h3>Two speeds, with clear authority</h3>
+          <p style="margin-top:8px">No software can act inside the first 300 ms after a trip, so Mithra does not try to. Hardware holds the bus in milliseconds. Mithra works from one second to minutes, and coordinates GPU power caps so the largest swings are known before they happen.</p>
+          <figure class="scale" aria-labelledby="scale-cap">
+            <div class="scale-track">
+              <div class="tripmark" style="left:31.5%" aria-hidden="true"><em>Trip decided, 0.32 s</em></div>
+              <div class="row hw">
+                <div class="lbl">Protection relay and grid-forming battery, 20 to 250 ms</div>
+                <div class="bar"><span style="left:6.3%;width:23%"></span></div>
+              </div>
+              <div class="row sw">
+                <div class="lbl">Mithra supervisory loop, 1 s to minutes</div>
+                <div class="bar"><span style="left:41.9%;width:58.1%"></span></div>
+              </div>
+              <div class="row gpu">
+                <div class="lbl">GPU power caps, set ahead of job starts</div>
+                <div class="bar"><span style="left:41.9%;width:58.1%"></span></div>
+              </div>
+              <div class="axis" aria-hidden="true">
+                <span style="left:0">10 ms</span><span style="left:20.9%">100 ms</span><span style="left:41.9%">1 s</span><span style="left:62.8%">10 s</span><span style="left:79.1%">1 min</span><span style="left:100%">10 min</span>
+              </div>
+            </div>
+            <figcaption id="scale-cap">Which layer acts when, on a logarithmic time scale. The red line marks the moment a genset trip is decided on the reference site.</figcaption>
+          </figure>
+          <div class="layers">
+            <div class="layer hw">
+              <h3>Hardware protection</h3>
+              <p class="when">milliseconds</p>
+              <p>A grid-forming battery absorbs load steps and engine trips. A two-stage 81U relay drops the miner feeder. Your protection engineer and genset OEM set and own it.</p>
+              <p class="never">Never depends on software, a network or the cloud.</p>
+            </div>
+            <div class="layer sw">
+              <h3>Mithra supervisory</h3>
+              <p class="when">1 s to minutes</p>
+              <p>Reads genset kW, frequency, fuel limits and battery power and charge. Sheds miners straight to a headroom target, holds them asleep after a relay trip and restores at a rate the engines can take.</p>
+              <p class="never">Never the only safety function. On stale data it holds, then sheds.</p>
+            </div>
+            <div class="layer gpu">
+              <h3>GPU power caps</h3>
+              <p class="when">set ahead of known swings</p>
+              <p>The tenant's job scheduler asks Mithra to pre-cap GPUs before a job starts, and the cap is released in steps the engines can follow.</p>
+              <p class="never">Never used as protection: caps take too long to apply.</p>
+            </div>
+          </div>
+          <p class="note">Why frequency alone is not enough: behind a battery, frequency stays near normal while the battery drains. In the model, a shed-below-59 Hz rule never fires, the battery empties after about 61 minutes, and then the bus goes. Mithra's loop reads engine headroom and battery charge, not just frequency.</p>
+          <p class="replay"><a class="btn" href="replay.html">Replay all three events with your own battery and latency</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec full" id="calculator" aria-labelledby="calc-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 id="calc-h">What an AI tier earns you, against keeping that power on miners</h2>
+        <p>Every input is an assumption you can change. Nothing here is a quote.</p>
+      </div>
+      <div class="body">
+        <div class="calc">
+          <form class="inputs" id="calc-form" aria-label="Site assumptions" onsubmit="return false">
+            <div class="field">
+              <label for="in-mw">AI load, including cooling <output id="out-mw" for="in-mw">1.0 MW</output></label>
+              <input type="range" id="in-mw" min="0.5" max="10" step="0.1" value="1">
+            </div>
+            <div class="field">
+              <label for="in-price">AI price, all-in <output id="out-price" for="in-price">USD 120 /kW-month</output></label>
+              <input type="range" id="in-price" min="60" max="200" step="1" value="120">
+              <p class="hint">Firm power and space for investor-owned GPUs, billed per kW of AI load each month.</p>
+            </div>
+            <div class="field">
+              <label for="in-floor">Take-or-pay floor <output id="out-floor" for="in-floor">85 %</output></label>
+              <input type="range" id="in-floor" min="60" max="95" step="1" value="85">
+              <p class="hint">The share of contracted kW the tenant pays for whether it draws it or not.</p>
+            </div>
+            <fieldset class="field">
+              <legend>Fleet you would give up on that power</legend>
+              <div class="presets">
+                <label><input type="radio" name="jth" value="13.5"><span><b>13.5 J/TH</b>S21 XP class</span></label>
+                <label><input type="radio" name="jth" value="16.7" checked><span><b>16.7 J/TH</b>Mid fleet</span></label>
+                <label><input type="radio" name="jth" value="29.5"><span><b>29.5 J/TH</b>S19j Pro class</span></label>
+              </div>
+            </fieldset>
+            <div class="field">
+              <label for="in-hash">Hashprice, USD per PH per day</label>
+              <div class="num"><input type="number" id="in-hash" inputmode="decimal" min="1" max="200" step="0.01" value="29.36" aria-describedby="hash-src hash-err"></div>
+              <p class="hint" id="hash-src">Default from <a href="https://hashrateindex.com/blog/hashrate-index-roundup-november-23-2026/">Hashrate Index, 23 Nov 2026</a>.</p>
+              <p class="err" id="hash-err" role="alert"></p>
+            </div>
+            <div class="field">
+              <label class="check" for="in-halving"><input type="checkbox" id="in-halving"><span>After the 2028 halving<span class="hint" style="display:block;font-weight:400">Mining revenue at 55 % of today's.</span></span></label>
+            </div>
+            <button type="button" class="reset" id="reset">Reset to defaults</button>
+          </form>
+
+          <div class="readout">
+            <div class="verdict" id="verdict" aria-live="polite">
+              <p class="lab">Net uplift per year, before Mithra's fees</p>
+              <p class="big" id="o-net">USD 294,078</p>
+              <p class="say" id="o-say">The AI tier earns more than mining at this price.</p>
+            </div>
+
+            <div class="bars" aria-hidden="true">
+              <div class="brow"><span class="bl">AI tier bills</span><div class="track" id="t-ai"><i class="seg s-ai" id="b-ai"></i></div></div>
+              <div class="brow"><span class="bl">You give up and pay</span><div class="track"><i class="seg s-mine" id="b-mine"></i><i class="seg s-host" id="b-host"></i><i class="seg s-mithra" id="b-mithra"></i></div></div>
+              <p class="gapnote" id="o-gap"></p>
+            </div>
+
+            <table class="ledger">
+              <caption>Per year, for the AI load you set</caption>
+              <tbody>
+                <tr><th scope="row"><span class="swatch s-ai"></span>AI tier billings</th><td id="o-ai">1,224,000</td></tr>
+                <tr><th scope="row"><span class="swatch s-mine"></span>Mining revenue given up on that power</th><td id="o-mine">−594,375</td></tr>
+                <tr><th scope="row"><span class="swatch s-host"></span>Your AI-tier hardware and running cost</th><td id="o-host">−335,547</td></tr>
+                <tr class="sum"><th scope="row"><span class="swatch none"></span>Net uplift, before Mithra</th><td id="o-net2">294,078</td></tr>
+                <tr><th scope="row"><span class="swatch s-mithra"></span>Mithra's fees, averaged over 3 years</th><td id="o-fee">−44,750</td></tr>
+                <tr class="sum"><th scope="row"><span class="swatch none"></span>Yours after Mithra's fees</th><td id="o-after">249,328</td></tr>
+              </tbody>
+            </table>
+            <p class="small mute" style="margin-top:6px">USD. Negative figures are costs to you.</p>
+
+            <div class="facts">
+              <div class="fact">
+                <p class="lab">Your break-even AI price</p>
+                <p class="val"><span id="o-be">USD 95.6</span> <small>per kW-month</small></p>
+                <p id="o-be2">USD 91.2 without Mithra's fees. Below this, keep mining.</p>
+              </div>
+              <div class="fact">
+                <p class="lab">Mithra's fees over 3 years</p>
+                <p class="val" id="o-m3">USD 134,250</p>
+                <p id="o-share">15.2 % of your 3-year net uplift.</p>
+              </div>
+            </div>
+            <p class="small mute" id="o-mdetail" style="margin-top:12px">Study 38,500 less the 50 % credit (19,250) + integration 55,000 + licence 20,000 a year × 3.</p>
+          </div>
+        </div>
+
+        <div class="assume">
+          <p><b>What the calculator assumes.</b> Mining: hashprice converted to USD per MWh at the fleet efficiency, 2.5 % pool fee, miners running 95 % of hours. AI tier: price × floor × 12 months on every kW of AI load. Your AI-tier cost per MW of AI load: a 1 MW / 1 MWh grid-forming battery (USD 450k), an 81U relay (USD 40k) and connectivity (USD 155k), recovered over 5 years at 12 %, plus about USD 157k a year of insurance, SLA administration and connectivity running cost. GPUs are owned by an investor or the tenant, so they are not in your costs. Mithra's fees follow the price list below. These are planning assumptions from Mithra's own model; the readiness study replaces them with your site's numbers.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="deliver" aria-labelledby="deliver-h">
+    <div class="wrap">
+      <div class="head"><h2 id="deliver-h">What we deliver</h2></div>
+      <div class="body">
+        <ol class="steps">
+          <li>
+            <h3>AI-tier readiness study</h3>
+            <div class="price">USD 38,500<small>NOK 380,000, fixed. 50 % credited against integration if you sign within 6 months.</small></div>
+            <p>Four to six weeks. We calibrate the island-bus model on your recorded data: bus frequency and per-genset kW, protection settings, curtailment commands against the miner feeder meter, fuel pressure. You learn how many MW of firm AI the site can carry, the battery and relay it needs, your real miner release time, and whether your break-even price is reachable. Read-only data export: no site access and no software installed. <a href="study-report.html">Inspect a sample study report (synthetic)</a> or <a href="mithra-study-report.pdf">download the PDF</a>.</p>
+          </li>
+          <li>
+            <h3>Integration</h3>
+            <div class="price">USD 55,000 per site<small>Up to 1.5 MW of AI load, plus USD 20,000 for each further started MW. Travel at cost.</small></div>
+            <p>81U relay staging and settings with your protection engineer and genset OEM, who decide and implement. Battery specification. Mithra configuration and commissioning. GPU power-cap coordination with the tenant. A witnessed acceptance test: load step, simulated fuel sag and a protection-test trip of the miner feeder.</p>
+          </li>
+          <li>
+            <h3>Mithra licence</h3>
+            <div class="price">USD 20,000 per MW a year<small>Per MW of AI load, minimum 1 MW per site, 3-year term, billed quarterly.</small></div>
+            <p>Software updates, remote monitoring, support in business hours and one re-tune a year. 24/7 on-call is not included today.</p>
+          </li>
+        </ol>
+        <div class="not">
+          <h3>What we do not do</h3>
+          <ul>
+            <li>Own GPUs or sites, or sign tenant contracts on your behalf.</li>
+            <li>Put protection in software. The relay, battery and genset controls act in milliseconds without Mithra.</li>
+            <li>Produce stamped protection-coordination, short-circuit or arc-flash studies.</li>
+            <li>Guarantee uptime. We state what your site can and cannot ride through.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="proof" aria-labelledby="proof-h">
+    <div class="wrap">
+      <div class="head"><h2 id="proof-h">Built, and not yet proven</h2></div>
+      <div class="body">
+        <div class="proof">
+          <div class="yes">
+            <h3>Built and tested</h3>
+            <ul>
+              <li>The controller is open source on GitHub: <a href="https://github.com/darkknight4563/mithra">darkknight4563/mithra</a>. Your engineers can read every line before it touches a site.</li>
+              <li>216 automated tests, including closed-loop acceptance tests over real Modbus TCP against an emulated site.</li>
+              <li>Drivers for Modbus TCP gensets, SunSpec batteries, read-only 81U relay &amp; 52-M breaker status, NVIDIA DCGM/Redfish GPU pre-caps with Slurm/Kubernetes hooks, and miner fleets (Braiins OS, LuxOS, Whatsminer, per-block shedding and release-latency tracking).</li>
+              <li>The 1 s shed-to-target policy, supervisory watchdog safe state, role-based API tokens &amp; audit log, SQLite historian, commissioning CLI, and an <a href="dashboard.html">interactive AI-tier host dashboard preview</a>.</li>
+              <li>The readiness study engine (<a href="study-report.html">sample study report</a>, <a href="mithra-study-report.pdf">PDF</a>), the <a href="replay.html">public replay</a> and a <a href="Mithra-Engineering-Note.pdf">three-page engineering note (PDF)</a>.</li>
+            </ul>
+          </div>
+          <div class="no">
+            <h3>Not yet proven</h3>
+            <ul>
+              <li>Not calibrated on a real site. Every figure on this page, the sample study report and the dashboard preview comes from a synthetic model with indicative parameters.</li>
+              <li>None of the drivers or the 1 s policy has run on live equipment yet.</li>
+              <li>Genset capacity registers, 81U relay/breaker register maps, battery sign and scale on a real PCS, and GPU cap permissions and latency are unverified on hardware.</li>
+              <li>No 24/7 on-call team.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="who" aria-labelledby="who-h">
+    <div class="wrap">
+      <div class="head"><h2 id="who-h">Who we are</h2></div>
+      <div class="body">
+        <p>Mithra is Ali Emadi, an engineer in Oslo who moved from drilling and process plants into control software.</p>
+        <ul class="bio">
+          <li>Applications engineer at Baker Hughes, North Sea drilling operations</li>
+          <li>Process engineer at Aker Solutions</li>
+          <li>M.Sc. in Process Technology, University of Bergen</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec contact" id="contact" aria-labelledby="contact-h">
+    <div class="wrap">
+      <div class="head"><h2 id="contact-h">Talk about a site</h2></div>
+      <div class="body">
+        <p>If you run Bitcoin load on islanded or behind-the-meter gas and want to know whether a site can carry a firm AI tier, write to</p>
+        <a class="mail" href="mailto:CEO.Gatekeeper@outlook.com?subject=Mithra%3A%20AI%20tier%20on%20a%20gas%20site">CEO.Gatekeeper@outlook.com</a>
+        <p>What to send us. A rough answer to each is enough for a first reply.</p>
+        <ul class="send">
+          <li><b>Site size</b>Genset capacity in MW and today's miner load.</li>
+          <li><b>Genset model</b>Make, model and count, and the controller they use.</li>
+          <li><b>Battery</b>Whether you have one, and its kW and kWh if so.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="tblock" role="group" aria-label="Page details">
+      <div><span>Project</span><b>Mithra</b></div>
+      <div><span>Sheet</span><b>Public site</b></div>
+      <div><span>Rev</span><b>3</b></div>
+      <div><span>Date</span><b>1 Dec 2026</b></div>
+      <div class="wide"><span>Status</span><b>Engineering figures from a synthetic island-bus model, not calibrated on a site. Economics are planning assumptions.</b></div>
+    </div>
+    <p class="fine">Contracting party: Ali Emadi, trading as Gatekeeper AI, a Norwegian sole proprietorship (ENK), Oslo. Reference site for all engineering figures: two 1.5 MW lean-burn gensets at 60 Hz, 680 kW of priority AI load, 1.31 MW of miners.</p>
+  </div>
+</footer>
+
+<script id="host-economics">
+// Host economics per site. Ported line for line from launch/gtm/economics.py.
+const ECON = {
+  HASHPRICE: 29.36,               // USD/PH/day, Hashrate Index 23 Nov 2026
+  POOL: 0.975,                    // 2.5 % pool fee
+  MINE_UPTIME: 0.95,              // assumption
+  HALVING: 0.55,                  // assumption, post-Apr 2028
+  CAPEX: 450000 + 40000 + 155000, // BESS 1 MW/1 MWh + 81U relay + connectivity, per MW of AI
+  CRF: 0.12 / (1 - Math.pow(1.12, -5)),
+  OPEX: (68000 + 73000 + 72000) / 1.36,
+  STUDY: 38500, STUDY_CREDIT: 0.5,
+  INTEG_BASE: 55000, INTEG_EXTRA_MW: 20000,
+  LICENCE: 20000, YEARS: 3
+};
+function energyHashprice(hashprice, jth) { // USD per MWh consumed
+  return hashprice / (jth * 24 / 1000) * 1000 / 1000;
+}
+function hostEconomics({ mw = 1, price = 120, floor = 0.85, jth = 16.7, hashprice = ECON.HASHPRICE, halving = false } = {}) {
+  const E = ECON, years = E.YEARS;
+  let mining = energyHashprice(hashprice, jth) * E.POOL * 8760 * E.MINE_UPTIME * mw;
+  if (halving) mining *= E.HALVING;
+  const ai = mw * 1000 * price * 12 * floor;
+  const gross = ai - mining;
+  const hostCost = (E.CAPEX * E.CRF + E.OPEX) * mw;
+  const net = gross - hostCost;
+  const extra = Math.ceil(Math.round((mw - 1.5) * 1e9) / 1e9);
+  const integ = E.INTEG_BASE + Math.max(0, extra) * E.INTEG_EXTRA_MW;
+  const lic = E.LICENCE * Math.max(1, mw);
+  const studyNet = E.STUDY * (1 - E.STUDY_CREDIT);
+  const mithraTotal = studyNet + integ + lic * years;
+  const perKwYear = mw * 1000 * 12 * floor;
+  const breakeven = (mining + hostCost + mithraTotal / years) / perKwYear;
+  const breakevenNoMithra = (mining + hostCost) / perKwYear;
+  return { mining, ai, gross, hostCost, net, integ, lic, studyNet, mithraTotal,
+    mithraPerYear: mithraTotal / years, afterMithra: net - mithraTotal / years,
+    shareNet: net > 0 ? mithraTotal / (net * years) : null, breakeven, breakevenNoMithra };
+}
+</script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const usd = x => Math.round(x).toLocaleString('en-US');
+  const signed = x => (x < 0 ? '−' : '') + usd(Math.abs(x));
+  const DEF = { mw: 1, price: 120, floor: 85, jth: '16.7', hash: '29.36', halving: false };
+  let lastHash = 29.36;
+
+  function read() {
+    const mw = Math.round(parseFloat($('in-mw').value) * 10) / 10;
+    const price = parseFloat($('in-price').value);
+    const floor = parseFloat($('in-floor').value) / 100;
+    const jth = parseFloat(document.querySelector('input[name=jth]:checked').value);
+    const h = parseFloat($('in-hash').value);
+    const ok = isFinite(h) && h >= 1 && h <= 200;
+    $('in-hash').setAttribute('aria-invalid', ok ? 'false' : 'true');
+    $('hash-err').textContent = ok ? '' : 'Enter a hashprice between 1 and 200. The results use USD ' + lastHash + ' until then.';
+    if (ok) lastHash = h;
+    return { mw, price, floor, jth, hashprice: lastHash, halving: $('in-halving').checked };
+  }
+
+  function render() {
+    const i = read(), r = hostEconomics(i);
+    $('out-mw').textContent = i.mw.toFixed(1) + ' MW';
+    $('out-price').textContent = 'USD ' + i.price + ' /kW-month';
+    $('out-floor').textContent = Math.round(i.floor * 100) + ' %';
+
+    const v = $('verdict');
+    $('o-net').textContent = (r.net < 0 ? '−' : '') + 'USD ' + usd(Math.abs(r.net));
+    if (r.net <= 0) {
+      v.classList.add('neg');
+      $('o-say').textContent = 'Keep mining at this price. The AI tier earns less than the miners it replaces.';
+    } else if (r.afterMithra <= 0) {
+      v.classList.add('neg');
+      $('o-say').textContent = 'Keep mining at this price. The uplift does not cover Mithra’s fees, and we would tell you not to proceed.';
+    } else {
+      v.classList.remove('neg');
+      $('o-say').textContent = 'The AI tier earns more than mining at this price.';
+    }
+
+    const costs = r.mining + r.hostCost + r.mithraPerYear;
+    const scale = Math.max(r.ai, costs);
+    const pct = x => (Math.max(0, x) / scale * 100).toFixed(2) + '%';
+    const segs = [['b-ai', r.ai, 'AI tier billings'], ['b-mine', r.mining, 'Mining given up'], ['b-host', r.hostCost, 'AI-tier hardware and running cost'], ['b-mithra', r.mithraPerYear, 'Mithra fees per year']];
+    for (const [id, val, name] of segs) { const el = $(id); el.style.width = pct(val); el.title = name + ': USD ' + usd(val); }
+    $('o-gap').textContent = r.afterMithra >= 0
+      ? 'The gap between the two bars is yours: USD ' + usd(r.afterMithra) + ' a year after Mithra’s fees.'
+      : 'Costs run past billings by USD ' + usd(-r.afterMithra) + ' a year.';
+
+    $('o-ai').textContent = usd(r.ai);
+    $('o-mine').textContent = signed(-r.mining);
+    $('o-host').textContent = signed(-r.hostCost);
+    $('o-net2').textContent = signed(r.net);
+    $('o-fee').textContent = signed(-r.mithraPerYear);
+    $('o-after').textContent = signed(r.afterMithra);
+
+    $('o-be').textContent = 'USD ' + r.breakeven.toFixed(1);
+    $('o-be2').textContent = 'USD ' + r.breakevenNoMithra.toFixed(1) + ' without Mithra’s fees. Below this, keep mining.';
+    $('o-m3').textContent = 'USD ' + usd(r.mithraTotal);
+    $('o-share').textContent = r.shareNet === null
+      ? 'No net uplift to share at these inputs.'
+      : (r.shareNet * 100).toFixed(1) + ' % of your 3-year net uplift.';
+    $('o-mdetail').textContent = 'Study 38,500 less the 50 % credit (' + usd(r.studyNet) + ') + integration ' + usd(r.integ) +
+      ' + licence ' + usd(r.lic) + ' a year × 3.';
+  }
+
+  ['in-mw', 'in-price', 'in-floor', 'in-hash', 'in-halving'].forEach(id => $(id).addEventListener('input', render));
+  document.querySelectorAll('input[name=jth]').forEach(el => el.addEventListener('change', render));
+  $('reset').addEventListener('click', () => {
+    $('in-mw').value = DEF.mw; $('in-price').value = DEF.price; $('in-floor').value = DEF.floor;
+    $('in-hash').value = DEF.hash; $('in-halving').checked = DEF.halving;
+    document.querySelector('input[name=jth][value="' + DEF.jth + '"]').checked = true;
+    render();
+  });
+  render();
+
+  // Where we fit: link the category list to the single-line diagram
+  const sld = $('sld');
+  const items = document.querySelectorAll('#cats li');
+  const show = cat => {
+    sld.classList.toggle('focus', !!cat);
+    sld.querySelectorAll('[data-cat]').forEach(el => el.classList.toggle('on', el.dataset.cat === cat || (cat === 'owners' && el.dataset.cat !== 'mithra')));
+    items.forEach(li => li.classList.toggle('on', li.dataset.cat === cat));
+  };
+  items.forEach(li => {
+    li.addEventListener('mouseenter', () => show(li.dataset.cat));
+    li.addEventListener('focus', () => show(li.dataset.cat));
+    li.addEventListener('mouseleave', () => show(null));
+    li.addEventListener('blur', () => show(null));
+  });
+})();
+</script>
+</body>
+</html>

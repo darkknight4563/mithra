@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mithra · Island-bus replay</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23182120'/%3E%3Cpath d='M4 11h9l3 10 3-6h9' fill='none' stroke='%23E5E7E2' stroke-width='2.6' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root{--ink:#12201f;--mute:#5b6b69;--line:#dfe6e4;--bg:#f6f8f7;--card:#fff;--teal:#0f766e;--amber:#b45309;--violet:#4338ca;--red:#b91c1c;--green:#15803d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  main{max-width:1080px;margin:auto;padding:clamp(16px,3vw,40px)}
+  .eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);font-weight:700;margin:0}
+  h1{font-size:clamp(28px,4.5vw,44px);line-height:1.08;letter-spacing:-.02em;margin:.25em 0 .35em}
+  .lede{max-width:76ch;color:#30403e;margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:14px 0}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 18px}
+  label{display:flex;flex-direction:column;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;gap:4px}
+  select{font:inherit;font-size:15px;text-transform:none;letter-spacing:0;color:var(--ink);padding:7px 8px;border:1px solid #c9d3d1;border-radius:6px;background:#fff}
+  .verdict{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+  .badge{font-weight:800;font-size:15px;padding:6px 12px;border-radius:6px;color:#fff;white-space:nowrap}
+  .ok{background:var(--green)} .bad{background:var(--red)} .warn{background:var(--amber)}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+  .kpi{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+  .kpi b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+  .kpi span{font-size:12px;color:var(--mute)}
+  .charthead{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+  .charthead h2{font-size:16px;margin:0}
+  .seg button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid #c9d3d1;background:#fff;cursor:pointer}
+  .seg button:first-child{border-radius:6px 0 0 6px}.seg button:last-child{border-radius:0 6px 6px 0;border-left:0}
+  .seg button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  svg{width:100%;height:auto;display:block}
+  svg text{font:11px "Segoe UI",system-ui,sans-serif;fill:#5b6b69}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#30403e;margin:6px 0 0}
+  .legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px}
+  #log{font:13px/1.6 ui-monospace,Consolas,monospace;color:#30403e;margin:8px 0 0;padding:0;list-style:none}
+  .note{font-size:13px;color:var(--mute)}
+  details summary{cursor:pointer;font-weight:600}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left}
+</style>
+</head>
+<body>
+<main>
+  <p class="note"><a href="index.html" style="color:var(--teal)">&larr; Back to Mithra</a> &nbsp;&middot;&nbsp; <a href="study-report.html" style="color:var(--teal)">Sample Readiness Study</a> &nbsp;&middot;&nbsp; <a href="dashboard.html" style="color:var(--teal)">Interactive Dashboard</a></p>
+  <p class="eyebrow">Mithra · Engineering replay · Synthetic, indicative parameters</p>
+  <h1>Can an AI load ride through a bad second on an islanded gas site?</h1>
+  <p class="lede">A 2&nbsp;×&nbsp;1.5&nbsp;MW lean-burn gas site carries 680&nbsp;kW of priority AI load (256 GPUs plus cooling) and a 1.31&nbsp;MW Bitcoin fleet as the swing load. Choose an event and a control architecture, then watch the bus frequency. On an island, a power shortfall appears as frequency within milliseconds, long before it would show up as missing kWh.</p>
+
+  <section class="card controls" aria-label="Scenario controls">
+    <label>Event<select id="event"></select></label>
+    <label>Control architecture<select id="arch"></select></label>
+    <label>Grid-forming battery<select id="bess">
+      <option value="0">None</option><option value="250">250 kW</option><option value="500">500 kW</option><option value="750">750 kW</option><option value="1000">1,000 kW</option></select></label>
+    <label>Miner curtail latency (API)<select id="lat">
+      <option value="1">1 s</option><option value="3" selected>3 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
+  </section>
+
+  <section class="card" aria-live="polite">
+    <div class="verdict"><span id="badge" class="badge"></span><span id="headline"></span></div>
+    <div class="kpis">
+      <div class="kpi"><b id="k-nadir"></b><span>Frequency nadir</span></div>
+      <div class="kpi"><b id="k-peak"></b><span>Frequency peak</span></div>
+      <div class="kpi"><b id="k-rocof"></b><span>Max rate of change</span></div>
+      <div class="kpi"><b id="k-bess"></b><span>Battery energy delivered</span></div>
+      <div class="kpi"><b id="k-ai"></b><span>AI energy lost while bus down</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="charthead"><h2>Bus frequency</h2>
+      <div class="seg" role="group" aria-label="Time window"><button id="zoomIn" aria-pressed="true">Close-up</button><button id="zoomOut" aria-pressed="false">Whole event</button></div></div>
+    <svg id="fchart" viewBox="0 0 900 260" role="img" aria-label="Bus frequency over time"></svg>
+    <p class="legend"><span><i style="background:var(--ink)"></i>Bus frequency</span><span><i style="background:var(--red)"></i>57 Hz protection threshold</span><span><i style="background:var(--amber)"></i>59.3 Hz miner-feeder relay pickup</span></p>
+  </section>
+
+  <section class="card">
+    <div class="charthead"><h2>Power on the bus</h2></div>
+    <svg id="pchart" viewBox="0 0 900 260" role="img" aria-label="Genset, battery, miner and priority power over time"></svg>
+    <p class="legend"><span><i style="background:var(--teal)"></i>Genset output</span><span><i style="background:var(--violet)"></i>Battery (+ discharge)</span><span><i style="background:var(--amber)"></i>Miner draw</span><span><i style="background:var(--green)"></i>AI + cooling served</span></p>
+    <ul id="log"></ul>
+  </section>
+
+  <section class="card note">
+    <details><summary>Model and assumptions</summary>
+      <p>Aggregate swing equation with per-unit isochronous PI governors. Engine power follows the governor through a 0.6 s lag, and increases are rate-limited to 25 %/s of rating. That is tuned so a 25 % load step dips the frequency about 6.6 % and recovers in about 5 s, and dropping 45 % of load overshoots about 6.3 %. Both are inside the range lean-burn gas gensets are specified for. Inertia is H = 1.0 s per genset, which is deliberately generous: real reciprocating sets are often lower, and that makes every result here worse. Loads are constant-power with no frequency damping. The battery is modelled as a grid-forming inverter with fast frequency droop (full output at 0.5 Hz, 30 ms response) and 1 MWh of usable energy. The bus is treated as lost below 54 Hz, or below 57 Hz for more than 2 s, or above 66 Hz. These are typical genset protection ranges, and real site settings vary.</p>
+      <table><tr><th>Architecture</th><th>Behaviour</th></tr>
+      <tr><td>Mithra today</td><td>The current open-source controller. It runs a 10 s loop, sheds one miner per loop below 59 Hz and all miners below 57.5 Hz. Commands land after the API latency.</td></tr>
+      <tr><td>Supervisory only</td><td>A 1 s loop that sheds the miner fleet to a target (85 % of online engine capacity minus maximum priority load) and restores at 50 kW per second while frequency is healthy.</td></tr>
+      <tr><td>Two-speed</td><td>An 81U under-frequency relay opens the miner feeder at 59.3 Hz (0.2 s clearing). Mithra then holds the miners asleep, recloses the feeder and restores to target.</td></tr></table>
+      <p>Not modelled: voltage and reactive power, governor load-sharing errors, GPU power-supply ride-through limits, fuel-system dynamics beyond the available-power cap, and network latency jitter. This is a synthetic comparison of architectures, not a calibrated plant study.</p>
+    </details>
+  </section>
+</main>
+<script>
+// Mithra island-bus model — aggregate swing equation for an islanded gas-genset site
+// carrying a priority AI load plus an interruptible Bitcoin fleet.
+// Shared verbatim by the interactive replay (inlined) and the blueprint generator.
+
+const SITE = {
+  f0: 60,                 // Hz (US site)
+  gensets: 2,             // lean-burn gas recips, G3516 / J420 class
+  ratedKw: 1500,          // per genset
+  H: 1.0,                 // s, inertia constant per genset on rated kW (recip range ~0.5–1.5)
+  Te: 0.6,                // s, engine power lag (turbo/fuel path) when loading
+  TeDown: 0.3,            // s, lag when unloading
+  rampUp: 0.25,           // pu/s, max rate of engine power increase (lean-burn limit)
+  Kp: 20,                 // pu power per pu speed error (5 % droop equivalent)
+  Ki: 4,                  // 1/s, isochronous integral gain (with anti-windup)
+  gpuKw: 480,             // 32 x HGX-class servers (256 GPUs) at full draw
+  auxKw: 200,             // GPU cooling, controls, comms (priority)
+  minerKw: 5.676,         // per hydro ASIC (S21 XP Hydro class)
+  miners: 230,            // 1.31 MW interruptible fleet
+  bessKwh: 1000,
+  // protection (indicative; site settings vary)
+  ufFast: 54.0,           // Hz, instantaneous under-frequency trip
+  ufSlow: 57.0, ufSlowS: 2.0, // Hz, trip if below for longer than this
+  ofTrip: 66.0,           // Hz, over-frequency trip
+  relayPickup: 59.3,      // Hz, 81U relay on miner feeder
+  relayClear: 0.2,        // s, relay + breaker clearing
+};
+
+const ARCH = {
+  today: { label: 'Mithra today: 10 s loop, one miner per loop', loop: 10, relay: false, policy: 'today' },
+  fast:  { label: 'Supervisory only: 1 s loop, shed to target', loop: 1, relay: false, policy: 'target' },
+  twospeed: { label: 'Two-speed: 81U relay on miner feeder + 1 s Mithra restore', loop: 1, relay: true, policy: 'target' },
+};
+
+const EVENTS = {
+  trip: { label: 'Genset trip (1 of 2 units lost)', dur: 60, dt: 0.002, t0: 2 },
+  gpu:  { label: 'AI training load swings (30 % ↔ 100 %, 4 s period)', dur: 30, dt: 0.002, t0: 2 },
+  gas:  { label: 'Fuel-gas sag (3.0 → 1.8 MW available over 60 s)', dur: 360, dt: 0.01, t0: 10 },
+};
+
+function simulate({ event = 'trip', arch = 'today', bessKw = 0, latency = 3, site = SITE } = {}) {
+  const S = site, ev = EVENTS[event], A = ARCH[arch], dt = ev.dt, f0 = S.f0;
+  const minerFull = S.miners * S.minerKw;
+  const tEvent = ev.t0;
+  const gpuAt = t => {
+    if (event !== 'gpu') return S.gpuKw;
+    if (t < tEvent) return 0.3 * S.gpuKw;
+    return (Math.floor((t - tEvent) / 2) % 2 === 0) ? S.gpuKw : 0.3 * S.gpuKw;
+  };
+  const availAt = (t, i) => {
+    if (event !== 'gas') return S.ratedKw;
+    const lo = 0.6 * S.ratedKw; // 1.8 MW site total
+    if (t < tEvent) return S.ratedKw;
+    if (t < 70) return S.ratedKw - (S.ratedKw - lo) * (t - 10) / 60;
+    if (t < 250) return lo;
+    if (t < 310) return lo + (S.ratedKw - lo) * (t - 250) / 60;
+    return S.ratedKw;
+  };
+  // initial state: miners fill to 85 % of online capacity minus max priority
+  const target0 = Math.max(0, Math.min(minerFull, 0.85 * S.gensets * S.ratedKw - (S.gpuKw + S.auxKw)));
+  let minersCmd = Math.floor(target0 / S.minerKw) * S.minerKw;
+  let minersAct = minersCmd;
+  let upTarget = minersCmd;
+  const online = Array(S.gensets).fill(true);
+  const load0 = gpuAt(0) + S.auxKw + minersAct;
+  const Pm = Array(S.gensets).fill(load0 / S.gensets);
+  const I = Pm.map(p => p / S.ratedKw);
+  const boost = Pm.slice();
+  const limited = Pm.map(() => false);
+  let f = f0, Pb = 0, soc = 0.5 * S.bessKwh;
+  let relayTimer = null, relayOpen = false, healthy = 0;
+  let queue = []; // {t, level}
+  let nextTick = tEvent + A.loop / 2; // first supervisory look lands mid-interval after the event
+  let lowTimer = 0, collapsed = null, nadir = f0, peak = f0, prioUnservedKwh = 0, minerKwhLost = 0;
+  let bessKwhOut = 0, maxRocof = 0, lastF = f0, nadirLate = f0, peakLate = f0;
+  const rows = [];
+  const sampleEvery = Math.max(1, Math.round(0.05 / dt));
+  const steps = Math.round(ev.dur / dt);
+  const log = [];
+
+  for (let k = 0; k <= steps; k++) {
+    const t = k * dt;
+    if (event === 'trip' && t >= tEvent && online[1]) { online[1] = false; Pm[1] = 0; log.push([t, 'Genset 2 trips']); }
+    const prio = gpuAt(t) + S.auxKw;
+
+    if (collapsed === null) {
+      // ---- fast layer: 81U relay on the miner feeder
+      if (A.relay && !relayOpen) {
+        if (f < S.relayPickup) { relayTimer = relayTimer === null ? 0 : relayTimer + dt; }
+        else relayTimer = null;
+        if (relayTimer !== null && relayTimer >= S.relayClear) {
+          relayOpen = true; minersAct = 0; minersCmd = 0; upTarget = 0; queue = [];
+          log.push([t, 'Miner feeder breaker opens (81U)']);
+        }
+      }
+      // ---- slow layer: Mithra supervisory loop
+      if (t >= nextTick) {
+        let changed = false;
+        const onlineCap = online.reduce((s, o, i) => s + (o ? availAt(t, i) : 0), 0);
+        if (A.policy === 'today') {
+          if (f < f0 - 2.5) { queue.push({ t: t + latency, level: 0 }); minersCmd = 0; changed = true; log.push([t, 'Mithra: under-frequency trip, all miners off']); }
+          else if (f < f0 - 1.0 && minersCmd > 0) { minersCmd = Math.max(0, minersCmd - S.minerKw); queue.push({ t: t + latency, level: minersCmd }); changed = true; }
+        } else {
+          const target = Math.max(0, Math.min(minerFull, 0.85 * onlineCap - (S.gpuKw + S.auxKw)));
+          if (relayOpen) {
+            healthy = Math.abs(f - f0) < 0.3 ? healthy + A.loop : 0;
+            if (healthy >= 5) { relayOpen = false; log.push([t, 'Mithra: miners held asleep, feeder reclosed']); }
+          } else if (minersCmd > target + S.minerKw) {
+            minersCmd = Math.floor(target / S.minerKw) * S.minerKw; queue.push({ t: t + latency, level: minersCmd }); changed = true;
+          } else if (minersCmd < target - S.minerKw && Math.abs(f - f0) < 0.3) {
+            minersCmd = Math.min(target, minersCmd + 50); queue.push({ t: t + latency, level: minersCmd }); changed = true;
+          }
+        }
+        nextTick = t + A.loop + (changed && A.policy === 'today' ? 2 : 0);
+      }
+      // apply commands whose latency has elapsed
+      while (queue.length && queue[0].t <= t) {
+        const c = queue.shift();
+        upTarget = c.level;
+        if (c.level < minersAct) minersAct = c.level; // curtail: power released once the command lands
+      }
+      if (relayOpen) minersAct = 0;
+      else if (minersAct < upTarget) minersAct = Math.min(upTarget, minersAct + 100 * dt); // restart ramp, 100 kW/s
+
+      // ---- governors and engines
+      const e = (f0 - f) / f0;
+      for (let i = 0; i < S.gensets; i++) {
+        if (!online[i]) continue;
+        const cap = availAt(t, i) / S.ratedKw;
+        if (!(limited[i] && e > 0)) I[i] = Math.min(Math.max(I[i] + S.Ki * e * dt, 0), cap); // conditional integration (anti-windup)
+        const u = Math.min(Math.max(S.Kp * e + I[i], 0), cap) * S.ratedKw;
+        let d = (u - Pm[i]) / (u > Pm[i] ? S.Te : S.TeDown) * dt;
+        // turbo memory: regaining recently held power is fast; only new load is ramp-limited
+        boost[i] = Math.max(Pm[i], boost[i] - (boost[i] - Pm[i]) * dt / 3);
+        const dFree = d;
+        if (Pm[i] + d > boost[i]) d = Math.min(d, Math.max(boost[i] - Pm[i], 0) + S.rampUp * S.ratedKw * dt);
+        limited[i] = d < dFree - 1e-9 || Pm[i] + d >= availAt(t, i);
+        Pm[i] = Math.min(Pm[i] + d, availAt(t, i));
+      }
+      // ---- grid-forming BESS: fast frequency droop, full output at 0.5 Hz
+      if (bessKw > 0) {
+        let tgt = bessKw * Math.max(-1, Math.min(1, (f0 - f) / 0.5));
+        if (tgt > 0 && soc <= 0) tgt = 0;
+        if (tgt < 0 && soc >= S.bessKwh) tgt = 0;
+        Pb += (tgt - Pb) * Math.min(1, dt / 0.03);
+        soc -= Pb * dt / 3600 * (Pb > 0 ? 1 / 0.95 : 0.95);
+        if (Pb > 0) bessKwhOut += Pb * dt / 3600;
+      }
+      const load = prio + minersAct;
+      const Hsum = online.reduce((s, o) => s + (o ? 2 * S.H * S.ratedKw : 0), 0);
+      const gen = Pm.reduce((s, p, i) => s + (online[i] ? p : 0), 0);
+      f += f0 * (gen + Pb - load) / Hsum * dt;
+      const rocof = Math.abs(f - lastF) / dt; lastF = f;
+      if (t > 0.01) maxRocof = Math.max(maxRocof, rocof);
+      nadir = Math.min(nadir, f); peak = Math.max(peak, f);
+      if (t > tEvent + 8) { nadirLate = Math.min(nadirLate, f); peakLate = Math.max(peakLate, f); }
+      lowTimer = f < S.ufSlow ? lowTimer + dt : 0;
+      if (f < S.ufFast || lowTimer > S.ufSlowS || f > S.ofTrip) {
+        collapsed = t;
+        log.push([t, f > S.ofTrip ? 'Over-frequency trip: bus lost' : 'Under-frequency trip: bus lost, AI load dropped']);
+      }
+      minerKwhLost += (minerFull - minersAct) * dt / 3600;
+    } else {
+      prioUnservedKwh += prio * dt / 3600;
+    }
+    if (k % sampleEvery === 0) {
+      const gen = collapsed === null ? Pm.reduce((s, p, i) => s + (online[i] ? p : 0), 0) : 0;
+      rows.push({ t: +t.toFixed(3), f: collapsed === null ? f : 0, gen, bess: collapsed === null ? Pb : 0,
+        miners: collapsed === null ? minersAct : 0, prio: collapsed === null ? prio : 0, demandPrio: prio });
+    }
+  }
+  return { tEvent, event, arch, bessKw, latency, collapsed, survived: collapsed === null, nadir: collapsed === null ? nadir : Math.min(nadir, S.ufFast),
+    peak, maxRocof, bessKwhOut, bessSocEnd: Math.max(0, soc), nadirLate, peakLate, minerKwhLostVsFull: minerKwhLost, prioUnservedKwh, rows, log };
+}
+
+const $ = id => document.getElementById(id);
+for (const [k, v] of Object.entries(EVENTS)) $('event').add(new Option(v.label, k));
+for (const [k, v] of Object.entries(ARCH)) $('arch').add(new Option(v.label, k));
+let zoom = true, res;
+const fmt = (x, d = 2) => x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+function chart(svg, rows, series, yMin, yMax, t0, t1, refs = [], yLabel = '') {
+  const L = 52, R = 885, T = 12, B = 228, W = R - L, H = B - T;
+  const xs = t => L + (t - t0) / (t1 - t0) * W, ys = v => B - (Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin) * H;
+  let s = '';
+  const step = niceStep((yMax - yMin) / 5);
+  for (let v = Math.ceil(yMin / step) * step; v <= yMax + 1e-9; v += step)
+    s += `<line x1="${L}" x2="${R}" y1="${ys(v)}" y2="${ys(v)}" stroke="#eef2f1"/><text x="${L - 8}" y="${ys(v) + 4}" text-anchor="end">${fmtTick(v, step)}</text>`;
+  const ts = niceStep((t1 - t0) / 8);
+  for (let t = Math.ceil(t0 / ts) * ts; t <= t1 + 1e-9; t += ts)
+    s += `<text x="${xs(t)}" y="${B + 18}" text-anchor="middle">${fmtTick(t - res.tEvent, ts)} s</text>`;
+  s += `<text x="${L}" y="${B + 32}" fill="#5b6b69">time from event</text><text x="${R}" y="${B + 32}" text-anchor="end">${yLabel}</text>`;
+  for (const r of refs) s += `<line x1="${L}" x2="${R}" y1="${ys(r.v)}" y2="${ys(r.v)}" stroke="${r.c}" stroke-dasharray="5 4"/>`;
+  const vis = rows.filter(r => r.t >= t0 - 0.05 && r.t <= t1 + 0.05);
+  for (const [key, color, w] of series) {
+    const pts = vis.map(r => `${xs(r.t).toFixed(1)},${ys(r[key]).toFixed(1)}`).join(' ');
+    s += `<polyline fill="none" stroke="${color}" stroke-width="${w || 2.2}" stroke-linejoin="round" points="${pts}"/>`;
+  }
+  if (res.collapsed !== null && res.collapsed >= t0 && res.collapsed <= t1)
+    s += `<line x1="${xs(res.collapsed)}" x2="${xs(res.collapsed)}" y1="${T}" y2="${B}" stroke="#b91c1c" stroke-width="1.5"/><text x="${xs(res.collapsed) + 6}" y="${T + 12}" fill="#b91c1c" font-weight="700">bus lost</text>`;
+  svg.innerHTML = s;
+}
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); const m = x / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; }
+function fmtTick(v, step) { v = Math.abs(v) < 1e-9 ? 0 : v; return step < 1 ? v.toFixed(step < 0.1 ? 2 : 1) : (Math.round(v) + 0).toLocaleString('en-US'); }
+
+function render() {
+  const event = $('event').value, arch = $('arch').value;
+  res = simulate({ event, arch, bessKw: +$('bess').value, latency: +$('lat').value });
+  const dur = EVENTS[event].dur;
+  const te = EVENTS[event].t0;
+  const [t0, t1] = zoom ? (event === 'gas' ? [te - 5, te + 120] : [te - 0.5, te + 4]) : [0, dur];
+  const fr = res.rows.map(r => ({ ...r, f: r.f || NaN }));
+  const fmin = Math.min(53.5, Math.floor(res.nadir - 0.3)), fmax = Math.max(61, Math.ceil(res.peak + 0.3));
+  chart($('fchart'), fr.filter(r => !isNaN(r.f)), [['f', '#12201f', 2.4]], fmin, fmax, t0, t1, [{ v: 57, c: '#b91c1c' }, { v: 59.3, c: '#b45309' }], 'Hz');
+  chart($('pchart'), res.rows, [['gen', '#0f766e'], ['bess', '#4338ca'], ['miners', '#b45309'], ['prio', '#15803d']], -100, 3100, t0, t1, [], 'kW');
+  const last = res.rows[res.rows.length - 1];
+  const b = $('badge');
+  const swing = event === 'gpu' ? res.peakLate - res.nadirLate : 0;
+  const nuisance = res.log.some(([, m]) => m.includes('81U')) && event === 'gpu';
+  if (!res.survived) { b.className = 'badge bad'; b.textContent = `BUS LOST ${fmt(res.collapsed - res.tEvent)} s after event`; }
+  else if (last.bess > 50) { b.className = 'badge warn'; b.textContent = 'ALIVE ON BATTERY ONLY'; }
+  else if (nuisance) { b.className = 'badge warn'; b.textContent = 'NUISANCE TRIP OF MINER FLEET'; }
+  else if (res.nadir < 57 || res.peak > 63 || swing > 1) { b.className = 'badge warn'; b.textContent = 'RIDES THROUGH, MARGINAL'; }
+  else { b.className = 'badge ok'; b.textContent = 'RIDES THROUGH'; }
+  let h = '';
+  if (!res.survived) h = 'The AI load drops with the bus. Every GPU job in flight is lost.';
+  else if (last.bess > 50) {
+    const socMin = (res.bessSocEnd / Math.max(1, last.bess)) * 60;
+    h = `Still on battery at the end: ${fmt(last.bess, 0)} kW discharge, frequency ${fmt(last.f)} Hz. The miners were never shed, and the battery is empty in about ${fmt(socMin, 0)} min, then the bus goes.`;
+  }
+  else if (nuisance) h = 'The 59.3 Hz relay reads a routine AI load swing as an emergency and drops the entire miner fleet. A battery has to damp the swings before the relay can be set this tight.';
+  else if (event === 'gpu') h = `Frequency swings between ${fmt(res.nadirLate)} and ${fmt(res.peakLate)} Hz on every training step.`;
+  else h = `Settles at ${fmt(last.f)} Hz with ${fmt(last.miners, 0)} kW of mining still running.`;
+  $('headline').textContent = h;
+  $('k-nadir').textContent = fmt(res.nadir) + ' Hz';
+  $('k-peak').textContent = fmt(res.peak) + ' Hz';
+  $('k-rocof').textContent = fmt(res.maxRocof, 1) + ' Hz/s';
+  $('k-bess').textContent = fmt(res.bessKwhOut, 1) + ' kWh';
+  $('k-ai').textContent = fmt(res.prioUnservedKwh, 1) + ' kWh';
+  $('log').innerHTML = res.log.map(([t, m]) => `<li>t = ${fmt(t - res.tEvent)} s · ${m}</li>`).join('') || '<li>No discrete events.</li>';
+}
+for (const id of ['event', 'arch', 'bess', 'lat']) $(id).addEventListener('change', render);
+$('zoomIn').onclick = () => { zoom = true; $('zoomIn').setAttribute('aria-pressed', 'true'); $('zoomOut').setAttribute('aria-pressed', 'false'); render(); };
+$('zoomOut').onclick = () => { zoom = false; $('zoomOut').setAttribute('aria-pressed', 'true'); $('zoomIn').setAttribute('aria-pressed', 'false'); render(); };
+render();
+</script>
+</body>
+</html>
