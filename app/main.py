@@ -16,10 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.models import HealthResponse
 from app.routers import controller as controller_router
-from app.routers import demo, economics, logs, miners, plc, scenario, site, ws
+from app.routers import demo, economics, history, logs, miners, plc, scenario, site, ws
 from app.routers.ws import broadcast_snapshot
 from app.services.controller import controller
 from app.services.security import audit_log, validate_startup_config
+from app.services.storage import historian_store
 from app.services.telemetry import OutboundTelemetryPublisher
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
     """Validate config, start control loop + optional outbound telemetry, stop cleanly."""
     warnings = validate_startup_config(settings)
     audit_log.configure_path(settings.audit_log_path)
+    historian_store.reconfigure(settings.historian_db_path)
     for warn in warnings:
         controller.log("WARN", f"Startup warning: {warn}")
     # Seed a believable recent log history so the Logs page isn't empty.
@@ -86,6 +88,7 @@ app.include_router(scenario.router)
 app.include_router(demo.router)
 app.include_router(economics.router)
 app.include_router(site.router)
+app.include_router(history.router)
 app.include_router(ws.router)
 
 

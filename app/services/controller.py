@@ -123,6 +123,7 @@ class Controller:
         relay: Optional[RelayInterface] = None,
         reclose_healthy_seconds: float = 5.0,
         audit=None,
+        alerts=None,
         now: Callable[[], datetime] = _utcnow,
     ) -> None:
         """Wire the controller to a PLC and miner fleet with tuning params."""
@@ -154,6 +155,7 @@ class Controller:
         self.relay = relay
         self.reclose_healthy_seconds = reclose_healthy_seconds
         self.audit = audit
+        self.alerts = alerts
         self._now = now
         self._discharge_since: Optional[datetime] = None
         self._reclose_healthy_since: Optional[datetime] = None
@@ -239,6 +241,11 @@ class Controller:
 
     # ---- one control-loop iteration -------------------------------------
 
+    def _record_history_and_alerts(self, reading: PlcReading, decision: Decision) -> None:
+        """Persist tick telemetry and update supervisory alerts when attached."""
+        if self.alerts is not None:
+            self.alerts.evaluate(self, reading, decision, now=self._now())
+
     def tick(self) -> Decision:
         """Run a single iteration. Returns the decision taken.
 
@@ -258,6 +265,7 @@ class Controller:
             self._trip_all(
                 "Generator fault — gas auto-diverts to flare, all miners stopped."
             )
+            self._record_history_and_alerts(reading, "FAILSAFE")
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return "FAILSAFE"
 
@@ -267,11 +275,13 @@ class Controller:
                 f"Under-frequency trip at {reading.frequency_hz} Hz — "
                 "engine overloaded, all miners stopped."
             )
+            self._record_history_and_alerts(reading, "FAILSAFE")
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return "FAILSAFE"
 
         if self.control_policy == "target":
             decision = self._tick_target(reading, freq)
+            self._record_history_and_alerts(reading, decision)
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return decision
 
@@ -336,6 +346,7 @@ class Controller:
             )
             self._log("INFO", f"Load balanced successfully, current usage: {pct}%")
 
+        self._record_history_and_alerts(reading, decision)
         self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
         return decision
 
@@ -897,6 +908,7 @@ def build_controller(
     from app.services.plc import get_plc
     from app.services.relay import get_relay
     from app.services.security import audit_log
+    from app.services.storage import alert_engine
 
     return Controller(
         plc=get_plc(settings),
@@ -928,6 +940,7 @@ def build_controller(
         relay=get_relay(settings),
         reclose_healthy_seconds=settings.reclose_healthy_seconds,
         audit=audit_log,
+        alerts=alert_engine,
     )
 
 

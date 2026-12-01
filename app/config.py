@@ -161,6 +161,11 @@ class Settings(BaseSettings):
     telemetry_interval_s: float = 10.0
     telemetry_allow_insecure_http: bool = False
 
+    # SQLite time-series historian & alerts store. ":memory:" keeps tests clean;
+    # set to a file path (e.g. "data/mithra-historian.db") in deployments.
+    historian_db_path: str = ":memory:"
+    historian_retention_days: float = 30.0
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a clean list of exact origins."""

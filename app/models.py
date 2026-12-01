@@ -169,3 +169,34 @@ class AuditEntry(CamelModel):
     outcome: Literal["ALLOWED", "DENIED", "EXECUTED", "FAILED"]
     detail: str = ""
     source_ip: Optional[str] = None
+
+
+class TelemetrySample(CamelModel):
+    """One persisted time-series snapshot recorded per control-loop tick."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    generator_kw: float
+    frequency_hz: Optional[float] = None
+    capacity_kw: Optional[float] = None
+    priority_kw: Optional[float] = None
+    mining_load_kw: float = 0.0
+    target_kw: Optional[float] = None
+    bess_kw: Optional[float] = None
+    bess_soc_pct: Optional[float] = None
+    active_miners: int = 0
+    breaker_52m_closed: Optional[bool] = None
+    relay_81u_trip: Optional[bool] = None
+    data_stale: bool = False
+    decision: str = "NONE"
+
+
+class AlertItem(CamelModel):
+    """Structured operational alert raised by the supervisory alert engine."""
+
+    id: int
+    timestamp: datetime = Field(default_factory=_utcnow)
+    severity: Literal["INFO", "WARN", "CRITICAL"]
+    code: str
+    message: str
+    active: bool = True
+    acknowledged: bool = False

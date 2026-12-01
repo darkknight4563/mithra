@@ -9,6 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models import (
+    AlertItem,
     AuditEntry,
     BessReading,
     FirmwareLatencyStats,
@@ -18,6 +19,7 @@ from app.models import (
     PlcReading,
     RelayReading,
     ReleaseLatencyEvent,
+    TelemetrySample,
 )
 
 
@@ -135,6 +137,26 @@ class AuditLogResponse(BaseModel):
     """Envelope for control-action audit entries."""
 
     items: list[AuditEntry]
+
+
+class HistoryResponse(BaseModel):
+    """Envelope for SQLite time-series historian samples."""
+
+    count: int
+    items: list[TelemetrySample]
+
+
+class AlertsResponse(BaseModel):
+    """Envelope for operational alerts."""
+
+    activeCount: int
+    items: list[AlertItem]
+
+
+class AlertResponse(BaseModel):
+    """Envelope for a single alert (e.g. after acknowledgement)."""
+
+    alert: AlertItem
 
 
 # ---- request bodies ----------------------------------------------------------
