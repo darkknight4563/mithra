@@ -166,6 +166,15 @@ class Settings(BaseSettings):
     historian_db_path: str = ":memory:"
     historian_retention_days: float = 30.0
 
+    # Reliability: rolling buffers, watchdog safe state, and restart policy.
+    max_logs: int = 2000  # prevents truncating scripted demo / disturbance history
+    max_readings: int = 3600  # 1 hour of 1 s readings in memory
+    watchdog_timeout_s: float = 30.0  # enter safe state if loop misses heartbeats
+    watchdog_max_restarts: int = 5  # consecutive loop crash restarts before latching
+    watchdog_backoff_initial_s: float = 1.0
+    watchdog_backoff_max_s: float = 30.0
+    watchdog_heartbeat_path: str = ""  # optional file touched per tick for host monitor
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a clean list of exact origins."""

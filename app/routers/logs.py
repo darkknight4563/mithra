@@ -14,10 +14,15 @@ router = APIRouter(prefix="/api", tags=["logs"], dependencies=[Depends(require_r
 @router.get("/logs", response_model=LogsResponse)
 async def get_logs(level: Optional[str] = None, limit: int = 100) -> LogsResponse:
     """Return recent log events, newest first, optionally filtered by level."""
-    items = list(reversed(controller.recent_logs()))  # newest first
+    all_logs = controller.recent_logs()
+    items = list(reversed(all_logs))  # newest first
     if level:
         items = [e for e in items if e.level == level]
-    return LogsResponse(items=items[:limit])
+    return LogsResponse(
+        items=items[:limit],
+        total=len(all_logs),
+        dropped=controller.logs_dropped,
+    )
 
 
 @router.get("/audit", response_model=AuditLogResponse)

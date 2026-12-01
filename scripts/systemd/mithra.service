@@ -1,0 +1,31 @@
+# Mithra Supervisory Controller — systemd service template (single-process).
+# Install to /etc/systemd/system/mithra.service and customize EnvironmentFile.
+#
+# Safety note: Mithra is supervisory only (1 s+ loop). If this service restarts
+# or dies, miners stay held in their last state and hardware protection (gensets,
+# 81U stage 1/2 backstop, grid-forming BESS) protects the bus independently.
+[Unit]
+Description=Mithra AI-Tier Island Supervisory Controller
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mithra
+Group=mithra
+WorkingDirectory=/opt/mithra
+EnvironmentFile=/etc/mithra/mithra.env
+# --workers 1 is mandatory: one process owns the single ControllerState.
+ExecStart=/opt/mithra/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+StartLimitIntervalSec=120
+StartLimitBurst=5
+WatchdogSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mithra /var/log/mithra
+
+[Install]
+WantedBy=multi-user.target

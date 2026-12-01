@@ -131,6 +131,22 @@ class LogsResponse(BaseModel):
     """Envelope for a list of log events."""
 
     items: list[LogEvent]
+    total: int = 0
+    dropped: int = 0
+
+
+class WatchdogStateResponse(BaseModel):
+    """Reliability watchdog and safe-state supervisor snapshot."""
+
+    healthy: bool
+    safeStateActive: bool
+    safeStateReason: Optional[str] = None
+    lastBeatAgeS: float
+    timeoutS: float
+    beatCount: int
+    restartCount: int
+    minersHeld: bool
+    gpuUntouched: bool = True
 
 
 class AuditLogResponse(BaseModel):

@@ -96,9 +96,9 @@ class Controller:
         loop_interval: int,
         mode: str = "SIMULATION",
         avg_window: int = 5,
-        max_readings: int = 60,
-        # The 82 s scripted demo emits ~250 entries; keep the whole story.
-        max_logs: int = 400,
+        max_readings: int = 3600,
+        # Sized for multi-hour 1 s operation without truncating demos or incidents.
+        max_logs: int = 2000,
         stagger_seconds: float = 2.0,
         nominal_hz: float = 50.0,
         hz_add_margin: float = 0.3,
@@ -156,6 +156,9 @@ class Controller:
         self.reclose_healthy_seconds = reclose_healthy_seconds
         self.audit = audit
         self.alerts = alerts
+        self.watchdog = None
+        self.hold_miners: bool = False
+        self.logs_dropped: int = 0
         self._now = now
         self._discharge_since: Optional[datetime] = None
         self._reclose_healthy_since: Optional[datetime] = None
@@ -192,6 +195,8 @@ class Controller:
 
     def _log(self, level: str, message: str) -> LogEvent:
         """Append a LogEvent to the rolling buffer and return it."""
+        if self.logs.maxlen is not None and len(self.logs) >= self.logs.maxlen:
+            self.logs_dropped += 1
         event = LogEvent(level=level, message=message)  # type: ignore[arg-type]
         self.logs.append(event)
         return event
@@ -242,9 +247,11 @@ class Controller:
     # ---- one control-loop iteration -------------------------------------
 
     def _record_history_and_alerts(self, reading: PlcReading, decision: Decision) -> None:
-        """Persist tick telemetry and update supervisory alerts when attached."""
+        """Persist tick telemetry, update alerts, and beat the watchdog."""
         if self.alerts is not None:
             self.alerts.evaluate(self, reading, decision, now=self._now())
+        if self.watchdog is not None:
+            self.watchdog.beat()
 
     def tick(self) -> Decision:
         """Run a single iteration. Returns the decision taken.
@@ -324,7 +331,7 @@ class Controller:
                 f"Power overload detected - shutting down priority {victim.priority} miners",
             )
             decision = "REMOVE"
-        elif off and freq in ("OK", "N/A"):
+        elif off and not self.hold_miners and freq in ("OK", "N/A"):
             candidate = off[0]  # next OFF miner by priority
             projected_load = current_load + candidate.power_kw
             if available_power > projected_load * (1 + self.hysteresis):
@@ -670,7 +677,7 @@ class Controller:
         if shed_n == 0 and bus_ok and self._precap_w is not None and gpu is not None:
             # The AI tier comes back first; miners wait until the cap is released.
             self._release_gpu_cap(gpu, self.buffer_factor * capacity, load)
-        elif shed_n == 0 and bus_ok and self._precap_w is None:
+        elif shed_n == 0 and bus_ok and not self.hold_miners and self._precap_w is None:
             added = 0.0
             for m in sorted((m for m in miners if m.status == "OFF"), key=lambda m: m.priority):
                 if added + m.power_kw > self.restore_ramp_kw:
@@ -917,6 +924,8 @@ def build_controller(
         hysteresis=settings.hysteresis,
         loop_interval=settings.loop_interval,
         mode=settings.mode,
+        max_readings=settings.max_readings,
+        max_logs=settings.max_logs,
         nominal_hz=settings.nominal_hz,
         hz_add_margin=settings.hz_add_margin,
         hz_shed_margin=settings.hz_shed_margin,
