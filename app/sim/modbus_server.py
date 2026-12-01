@@ -21,12 +21,14 @@ from pymodbus.server import ModbusTcpServer
 from pymodbus.simulator import DataType, SimData, SimDevice
 
 from app.services.genset import GENSET_MAPS, RegisterMap
+from app.services.relay import RELAY_MAPS, RelayRegisterMap
 from app.sim.plant import SITE, IslandPlant
 
 # Default Modbus unit IDs hosted by EmulatedModbusSite.
 UNIT_DSE = 1
 UNIT_COMAP = 2
 UNIT_SUNSPEC = 3
+UNIT_RELAY = 4
 
 # DSE GenComm site-specific capacity register offsets (emulator convention).
 DSE_UNITS_ONLINE_REG = 2100
@@ -96,6 +98,11 @@ def comap_register_map(gensets: int = 2) -> RegisterMap:
         unit_available_kw_registers=avail_regs,
         available_kw_scale=1.0,
     )
+
+
+def relay_register_map() -> RelayRegisterMap:
+    """Return the generic RelayRegisterMap matching ``EmulatedModbusSite`` Unit 4."""
+    return RELAY_MAPS["generic"]
 
 
 class EmulatedModbusSite:
@@ -230,6 +237,29 @@ class EmulatedModbusSite:
             ],
             action=comap_action,
         )
+        relay_map = RELAY_MAPS["generic"]
+
+        async def relay_action(
+            _fc: int,
+            start_address: int,
+            _address: int,
+            _count: int,
+            regs: list[int],
+            _set_values: object,
+        ) -> None:
+            p = self.plant
+            pickup = p.survived and p.f < p.site.relay_pickup
+            trip = p.relay_open and pickup
+            closed = not p.relay_open
+            word = 0
+            if pickup:
+                word |= relay_map.pickup_81u_mask
+            if trip:
+                word |= relay_map.trip_81u_mask
+            if closed:
+                word |= relay_map.breaker_closed_mask
+            regs[relay_map.status_register - start_address] = word
+
         sunspec_dev = SimDevice(
             id=UNIT_SUNSPEC,
             simdata=[
@@ -237,7 +267,14 @@ class EmulatedModbusSite:
             ],
             action=sunspec_action,
         )
-        return [dse_dev, comap_dev, sunspec_dev]
+        relay_dev = SimDevice(
+            id=UNIT_RELAY,
+            simdata=[
+                SimData(relay_map.status_register, count=1, datatype=DataType.UINT16),
+            ],
+            action=relay_action,
+        )
+        return [dse_dev, comap_dev, sunspec_dev, relay_dev]
 
     def start(self) -> "EmulatedModbusSite":
         """Start the Modbus TCP server in a background thread and wait until ready."""

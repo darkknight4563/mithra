@@ -3,10 +3,12 @@
 from app.sim.modbus_server import (
     UNIT_COMAP,
     UNIT_DSE,
+    UNIT_RELAY,
     UNIT_SUNSPEC,
     EmulatedModbusSite,
     comap_register_map,
     dse_register_map,
+    relay_register_map,
 )
 from app.sim.plant import (
     ARCH,
@@ -27,6 +29,7 @@ __all__ = [
     "SITE",
     "UNIT_COMAP",
     "UNIT_DSE",
+    "UNIT_RELAY",
     "UNIT_SUNSPEC",
     "ArchConfig",
     "EmulatedModbusSite",
@@ -37,5 +40,6 @@ __all__ = [
     "SiteParams",
     "comap_register_map",
     "dse_register_map",
+    "relay_register_map",
     "simulate",
 ]

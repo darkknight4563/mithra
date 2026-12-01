@@ -14,11 +14,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Literal, Optional
 
-from app.models import BessReading, GpuTierReading, Miner, PlcReading
+from app.models import BessReading, GpuTierReading, Miner, PlcReading, RelayReading
 from app.services.bess import BessInterface
 from app.services.controller import Controller
 from app.services.gpu import GpuTierInterface
 from app.services.plc import PlcInterface
+from app.services.relay import RelayInterface
 from app.sim.plant import (
     EVENTS,
     SITE,
@@ -233,6 +234,41 @@ class TimestampedBessProxy(BessInterface):
         return reading.model_copy(update={"timestamp": self.clock.now()})
 
 
+class PlantRelayAdapter(RelayInterface):
+    """Reads 81U pickup/trip and 52-M breaker status from ``IslandPlant``."""
+
+    def __init__(self, plant: IslandPlant, clock: SimClock) -> None:
+        """Bind to an ``IslandPlant`` and simulated clock."""
+        self.plant = plant
+        self.clock = clock
+
+    def read(self) -> RelayReading:
+        """Snapshot the plant's 81U relay and 52-M breaker state."""
+        pickup = self.plant.survived and self.plant.f < self.plant.site.relay_pickup
+        return RelayReading(
+            timestamp=self.clock.now(),
+            pickup_81u=pickup,
+            trip_81u=self.plant.relay_open and pickup,
+            breaker_52m_closed=not self.plant.relay_open,
+        )
+
+
+class TimestampedRelayProxy(RelayInterface):
+    """Wraps any ``RelayInterface`` (e.g. ``ModbusRelay``) with ``SimClock`` time."""
+
+    def __init__(self, inner: RelayInterface, clock: SimClock) -> None:
+        """Store the wrapped relay driver and simulated clock."""
+        self.inner = inner
+        self.clock = clock
+
+    def read(self) -> RelayReading:
+        """Read from ``inner`` and stamp fresh readings with simulated time."""
+        reading = self.inner.read()
+        if reading.timestamp.year <= 1970:
+            return reading
+        return reading.model_copy(update={"timestamp": self.clock.now()})
+
+
 @dataclass
 class ClosedLoopResult:
     """Telemetry and acceptance diagnostics from a closed-loop run."""
@@ -279,6 +315,7 @@ def run_closed_loop(
     on_tick_before: Optional[Callable[[float, Controller, IslandPlant], None]] = None,
     plc_factory: Optional[Callable[[IslandPlant, SimClock], PlcInterface]] = None,
     bess_factory: Optional[Callable[[IslandPlant, SimClock], Optional[BessInterface]]] = None,
+    relay_factory: Optional[Callable[[IslandPlant, SimClock], Optional[RelayInterface]]] = None,
     on_physics_step: Optional[Callable[[IslandPlant], None]] = None,
 ) -> ClosedLoopResult:
     """Run ``Controller`` at ``loop_interval`` s against ``IslandPlant`` at ``physics_dt`` s."""
@@ -330,6 +367,13 @@ def run_closed_loop(
     if use_gpu_driver:
         gpu_adapter = PlantGpuAdapter(clock, initial_demand_kw=get_gpu(0.0))
 
+    if relay_factory is not None:
+        relay = relay_factory(plant, clock)
+    elif relay_enabled and policy == "target":
+        relay = PlantRelayAdapter(plant, clock)
+    else:
+        relay = None
+
     controller = Controller(
         plc=plc,
         miners=fleet,  # type: ignore[arg-type]
@@ -348,6 +392,8 @@ def run_closed_loop(
         gpu=gpu_adapter,
         aux_priority_kw=site.aux_kw,
         gpu_release_step_kw=50.0,
+        relay=relay,
+        reclose_healthy_seconds=5.0,
         now=clock.now,
     )
 
@@ -389,7 +435,8 @@ def run_closed_loop(
             if plant.step_relay(physics_dt, t=t):
                 relay_opened = True
                 relay_open_t = t
-                fleet.force_all_off()
+                if relay is None:
+                    fleet.force_all_off()
 
             if on_physics_step is not None:
                 on_physics_step(plant)
@@ -399,8 +446,20 @@ def run_closed_loop(
                 if on_tick_before is not None:
                     on_tick_before(t, controller, plant)
 
-                if plant.relay_open:
-                    # 52-M is open: hold miners asleep until 5 s of healthy Hz.
+                if relay is not None:
+                    # Real Controller reads 81U/52-M, commands miners OFF, and
+                    # blocks reclose_permitted until miners are asleep + 5 s Hz.
+                    controller.tick()
+                    if plant.relay_open:
+                        if controller.state.reclose_permitted:
+                            plant.reclose_miner_feeder(t=t)
+                            relay_reclose_t = t
+                    else:
+                        cmd_kw = fleet.committed_kw
+                        if abs(cmd_kw - plant.miners_cmd) > 1e-3:
+                            plant.command_miners(cmd_kw, delay_s=latency, t=t)
+                elif plant.relay_open:
+                    # Legacy fallback when no relay driver is attached.
                     fleet.force_all_off()
                     healthy_s = healthy_s + loop_interval if abs(plant.f - site.f0) < 0.3 else 0.0
                     if healthy_s >= 5.0:
@@ -413,13 +472,13 @@ def run_closed_loop(
                     if abs(cmd_kw - plant.miners_cmd) > 1e-3:
                         plant.command_miners(cmd_kw, delay_s=latency, t=t)
 
-                    # Track how many ticks fleet committed_kw exceeds controller target.
-                    if controller.state.target_kw is not None:
-                        if fleet.committed_kw > controller.state.target_kw + fleet.block_kw:
-                            over_target_ticks += 1
-                            max_over_target_ticks = max(max_over_target_ticks, over_target_ticks)
-                        else:
-                            over_target_ticks = 0
+                # Track how many ticks fleet committed_kw exceeds controller target.
+                if not plant.relay_open and controller.state.target_kw is not None:
+                    if fleet.committed_kw > controller.state.target_kw + fleet.block_kw:
+                        over_target_ticks += 1
+                        max_over_target_ticks = max(max_over_target_ticks, over_target_ticks)
+                    else:
+                        over_target_ticks = 0
 
                 next_tick += loop_interval
 

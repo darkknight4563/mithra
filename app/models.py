@@ -66,6 +66,15 @@ class GpuTierReading(CamelModel):
     default_limit_w: Optional[float] = None  # per-GPU limit to release back to
 
 
+class RelayReading(CamelModel):
+    """Read-only status from the 81U under-frequency relay and 52-M breaker."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    pickup_81u: bool = False  # 81U under-frequency pickup element active
+    trip_81u: bool = False  # 81U trip output active
+    breaker_52m_closed: bool = True  # True = 52-M closed, False = open
+
+
 class Miner(CamelModel):
     """State of a single mining unit."""
 
@@ -110,6 +119,10 @@ class ControllerState(BaseModel):
     priority_kw: Optional[float] = None
     priority_basis: Literal["static", "measured"] = "static"
     gpu_precap_w: Optional[float] = None  # per-GPU cap while a pre-cap releases
+    # 81U relay & 52-M miner feeder status (None when no relay driver configured).
+    breaker_52m_closed: Optional[bool] = None
+    relay_81u_trip: Optional[bool] = None
+    reclose_permitted: Optional[bool] = None
 
 
 class LogEvent(CamelModel):

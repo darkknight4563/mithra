@@ -119,6 +119,22 @@ class Settings(BaseSettings):
     gpu_precap_w: float = 0.0  # per-GPU pre-cap; 0 = the GPU's minimum limit
     gpu_release_step_kw: float = 50.0  # max tier kW released per tick after a pre-cap
 
+    # 81U relay & 52-M miner-feeder breaker (read-only; see app/services/relay.py).
+    # NONE = not read; SIMULATED = in-process fake; MODBUS = Modbus TCP reader.
+    relay_backend: Literal["NONE", "SIMULATED", "MODBUS"] = "NONE"
+    relay_host: str = "127.0.0.1"
+    relay_port: int = 502
+    relay_unit_id: int = 1
+    relay_map: str = "generic"
+    relay_status_register: int | None = None
+    relay_breaker_register: int | None = None
+    relay_pickup_mask: int | None = None
+    relay_trip_mask: int | None = None
+    relay_breaker_closed_mask: int | None = None
+    # Seconds of healthy bus Hz required (with all miners confirmed asleep)
+    # before Mithra grants supervisory 52-M reclose permissive.
+    reclose_healthy_seconds: float = 5.0
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a clean list of exact origins."""

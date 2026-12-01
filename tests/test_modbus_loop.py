@@ -17,15 +17,23 @@ import pytest
 
 from app.services.bess import SunSpecBess
 from app.services.genset import ModbusGenset
-from app.sim.harness import TimestampedBessProxy, TimestampedPlcProxy, run_closed_loop
+from app.services.relay import ModbusRelay
+from app.sim.harness import (
+    TimestampedBessProxy,
+    TimestampedPlcProxy,
+    TimestampedRelayProxy,
+    run_closed_loop,
+)
 from app.sim.modbus_server import (
     SUNSPEC_BASE,
     UNIT_COMAP,
     UNIT_DSE,
+    UNIT_RELAY,
     UNIT_SUNSPEC,
     EmulatedModbusSite,
     comap_register_map,
     dse_register_map,
+    relay_register_map,
 )
 from app.sim.plant import SITE, IslandPlant
 
@@ -68,6 +76,14 @@ def _run_over_modbus(
             clients_to_close.append(driver._client)
             return TimestampedBessProxy(driver, clock)
 
+        def make_relay(plant: IslandPlant, clock):
+            if not relay_enabled:
+                return None
+            srv = server_holder[0]
+            driver = ModbusRelay(srv.host, srv.port, UNIT_RELAY, relay_register_map())
+            clients_to_close.append(driver._client)
+            return TimestampedRelayProxy(driver, clock)
+
         try:
             return run_closed_loop(
                 event=event,
@@ -83,6 +99,7 @@ def _run_over_modbus(
                 dur=dur,
                 plc_factory=make_plc,
                 bess_factory=make_bess,
+                relay_factory=make_relay,
             )
         finally:
             for client in clients_to_close:
@@ -102,10 +119,12 @@ def test_modbus_register_decoding_dse_comap_and_sunspec():
         dse = ModbusGenset(srv.host, srv.port, UNIT_DSE, dse_register_map(2))
         comap = ModbusGenset(srv.host, srv.port, UNIT_COMAP, comap_register_map(2))
         bess = SunSpecBess(srv.host, srv.port, UNIT_SUNSPEC, base=SUNSPEC_BASE)
+        relay = ModbusRelay(srv.host, srv.port, UNIT_RELAY, relay_register_map())
         try:
             r_dse = dse.read_power()
             r_comap = comap.read_power()
             r_bess = bess.read()
+            r_relay = relay.read()
 
             assert r_dse.status == "OK"
             assert r_dse.generator_kw == pytest.approx(plant.total_gen_kw, abs=0.2)
@@ -123,6 +142,20 @@ def test_modbus_register_decoding_dse_comap_and_sunspec():
             assert r_bess.soc_pct == pytest.approx(62.5, abs=0.2)
             assert bess.models is not None and {1, 701, 713} <= set(bess.models)
 
+            assert r_relay.pickup_81u is False
+            assert r_relay.trip_81u is False
+            assert r_relay.breaker_52m_closed is True
+
+            # 81U pickup + trip + open 52-M reflected over Unit 4.
+            plant.f = 58.9
+            plant.relay_open = True
+            r_tripped = relay.read()
+            assert r_tripped.pickup_81u is True
+            assert r_tripped.trip_81u is True
+            assert r_tripped.breaker_52m_closed is False
+            plant.f = 60.0
+            plant.relay_open = False
+
             # Negative BESS power (charging) sign preserved over SunSpec 701.
             plant.Pb = -85.2
             assert bess.read().power_kw == pytest.approx(-85.2, abs=0.2)
@@ -135,6 +168,7 @@ def test_modbus_register_decoding_dse_comap_and_sunspec():
             dse._client.close()
             comap._client.close()
             bess._client.close()
+            relay._client.close()
 
 
 def test_modbus_acceptance_1_genset_trip_dse_and_sunspec():

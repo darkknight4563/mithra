@@ -14,6 +14,7 @@ from app.schemas import (
     GpuTierStateResponse,
     PrecapCommand,
     PrecapResponse,
+    RelayStateResponse,
 )
 from app.services.controller import controller
 
@@ -32,6 +33,13 @@ def _gpu():
     if controller.gpu is None:
         return None
     return controller.last_gpu or controller.gpu.read()
+
+
+def _relay():
+    """Last 81U/52-M reading, or a fresh one, or None without a relay driver."""
+    if controller.relay is None:
+        return None
+    return controller.last_relay or controller.relay.read()
 
 
 @router.get("/bess", response_model=BessStateResponse)
@@ -89,3 +97,24 @@ async def gpu_precap(cmd: PrecapCommand) -> PrecapResponse:
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return PrecapResponse(capW=watts)
+
+
+@router.get("/relay", response_model=RelayStateResponse)
+async def relay_state() -> RelayStateResponse:
+    """Read-only 81U relay & 52-M breaker status and reclose permissive."""
+    reading = _relay()
+    stale = reading is not None and controller.reading_is_stale(reading)
+    asleep = controller.miners_confirmed_asleep()
+    permitted, reason = controller.reclose_status()
+    if stale:
+        permitted, reason = False, "stale data"
+    elif reading is not None and not reading.breaker_52m_closed and not asleep:
+        permitted, reason = False, "miners not confirmed asleep"
+    return RelayStateResponse(
+        backend=settings.relay_backend,
+        reading=reading,
+        stale=stale,
+        minersConfirmedAsleep=asleep,
+        reclosePermitted=permitted,
+        recloseBlockedReason=reason,
+    )

@@ -8,7 +8,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import BessReading, GpuTierReading, LogEvent, Miner, PlcReading
+from app.models import BessReading, GpuTierReading, LogEvent, Miner, PlcReading, RelayReading
 
 
 class ControllerStateOut(BaseModel):
@@ -40,6 +40,9 @@ class ControllerStateOut(BaseModel):
     bessKw: Optional[float] = None
     bessSocPct: Optional[float] = None
     dataStale: bool = False
+    breaker52mClosed: Optional[bool] = None
+    relay81uTrip: Optional[bool] = None
+    reclosePermitted: Optional[bool] = None
 
     @classmethod
     def from_state(cls, s) -> "ControllerStateOut":
@@ -64,6 +67,9 @@ class ControllerStateOut(BaseModel):
             bessKw=s.bess_kw,
             bessSocPct=s.bess_soc_pct,
             dataStale=s.data_stale,
+            breaker52mClosed=s.breaker_52m_closed,
+            relay81uTrip=s.relay_81u_trip,
+            reclosePermitted=s.reclose_permitted,
         )
 
 
@@ -161,6 +167,17 @@ class PrecapResponse(BaseModel):
     """The per-GPU cap actually applied (clamped to the GPU's range)."""
 
     capW: float
+
+
+class RelayStateResponse(BaseModel):
+    """Read-only 81U relay & 52-M breaker status and supervisory reclose permissive."""
+
+    backend: str
+    reading: Optional[RelayReading] = None
+    stale: bool = False
+    minersConfirmedAsleep: bool = False
+    reclosePermitted: bool = False
+    recloseBlockedReason: Optional[str] = None
 
 
 class ScenarioCommand(BaseModel):
