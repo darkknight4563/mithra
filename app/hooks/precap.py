@@ -43,14 +43,20 @@ JsonTransport = Callable[[str, str, Optional[dict], float], tuple[int, dict]]
 
 
 def _urllib_transport(
-    method: str, url: str, payload: Optional[dict], timeout_s: float
+    method: str,
+    url: str,
+    payload: Optional[dict],
+    timeout_s: float,
+    headers: Optional[dict[str, str]] = None,
 ) -> tuple[int, dict]:  # pragma: no cover
     """Perform an HTTP JSON request using Python's stdlib urllib."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {"Accept": "application/json"}
+    req_headers = {"Accept": "application/json"}
     if data is not None:
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        req_headers["Content-Type"] = "application/json"
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=req_headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8", "replace")
@@ -66,17 +72,34 @@ def _urllib_transport(
         raise PrecapHookError(f"Cannot reach Mithra controller at {url}: {exc}") from exc
 
 
+def _call_transport(
+    transport: JsonTransport,
+    method: str,
+    url: str,
+    payload: Optional[dict],
+    timeout_s: float,
+    token: Optional[str],
+) -> tuple[int, dict]:
+    """Invoke ``transport``, passing Bearer auth headers when supported."""
+    headers = {"Authorization": f"Bearer {token}"} if token else None
+    try:
+        return transport(method, url, payload, timeout_s, headers)  # type: ignore[call-arg]
+    except TypeError:
+        return transport(method, url, payload, timeout_s)
+
+
 def request_precap(
     controller_url: str,
     *,
     cap_w: Optional[float] = None,
+    token: Optional[str] = None,
     timeout_s: float = 5.0,
     transport: JsonTransport = _urllib_transport,
 ) -> float:
     """Call ``POST /api/gpu/precap`` and return the enforced per-GPU cap (W)."""
     url = f"{controller_url.rstrip('/')}/api/gpu/precap"
     body: dict = {} if cap_w is None else {"capW": float(cap_w)}
-    status, data = transport("POST", url, body, timeout_s)
+    status, data = _call_transport(transport, "POST", url, body, timeout_s, token)
     if status != 200 or "capW" not in data:
         detail = data.get("detail", f"HTTP {status}")
         raise PrecapHookError(f"Pre-cap refused by {url}: {detail}")
@@ -86,6 +109,7 @@ def request_precap(
 def wait_for_cap_release(
     controller_url: str,
     *,
+    token: Optional[str] = None,
     poll_interval_s: float = 1.0,
     timeout_s: float = 120.0,
     transport: JsonTransport = _urllib_transport,
@@ -96,7 +120,7 @@ def wait_for_cap_release(
     observed: list[Optional[float]] = []
     elapsed = 0.0
     while elapsed <= timeout_s:
-        status, data = transport("GET", url, None, 5.0)
+        status, data = _call_transport(transport, "GET", url, None, 5.0, token)
         if status != 200:
             raise PrecapHookError(f"GET {url} failed with HTTP {status}")
         cap = data.get("precapW")
@@ -146,8 +170,11 @@ def run_slurm_prolog(
     if not url:
         raise PrecapHookError("MITHRA_CONTROLLER_URL is required for Slurm pre-cap hook")
     req_cap = cap_w if cap_w is not None else _parse_optional_cap(e)
+    token = (e.get("MITHRA_API_TOKEN") or "").strip() or None
     try:
-        applied_w = request_precap(url, cap_w=req_cap, timeout_s=timeout_s, transport=transport)
+        applied_w = request_precap(
+            url, cap_w=req_cap, token=token, timeout_s=timeout_s, transport=transport
+        )
         return HookResult(
             scheduler="slurm",
             applied=True,
@@ -182,7 +209,10 @@ def run_k8s_init_hook(
     if not url:
         raise PrecapHookError("MITHRA_CONTROLLER_URL is required for Kubernetes pre-cap hook")
     req_cap = cap_w if cap_w is not None else _parse_optional_cap(e)
-    applied_w = request_precap(url, cap_w=req_cap, timeout_s=timeout_s, transport=transport)
+    token = (e.get("MITHRA_API_TOKEN") or "").strip() or None
+    applied_w = request_precap(
+        url, cap_w=req_cap, token=token, timeout_s=timeout_s, transport=transport
+    )
     return HookResult(
         scheduler="kubernetes",
         applied=True,

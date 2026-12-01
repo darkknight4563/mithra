@@ -9,6 +9,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models import (
+    AuditEntry,
     BessReading,
     FirmwareLatencyStats,
     GpuTierReading,
@@ -128,6 +129,12 @@ class LogsResponse(BaseModel):
     """Envelope for a list of log events."""
 
     items: list[LogEvent]
+
+
+class AuditLogResponse(BaseModel):
+    """Envelope for control-action audit entries."""
+
+    items: list[AuditEntry]
 
 
 # ---- request bodies ----------------------------------------------------------

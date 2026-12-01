@@ -1,11 +1,12 @@
 """PLC REST endpoints."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.schemas import PlcLatestResponse
 from app.services.controller import controller
+from app.services.security import require_read
 
-router = APIRouter(prefix="/api/plc", tags=["plc"])
+router = APIRouter(prefix="/api/plc", tags=["plc"], dependencies=[Depends(require_read)])
 
 
 @router.get("/latest", response_model=PlcLatestResponse)

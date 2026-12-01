@@ -19,6 +19,8 @@ from app.routers import controller as controller_router
 from app.routers import demo, economics, logs, miners, plc, scenario, site, ws
 from app.routers.ws import broadcast_snapshot
 from app.services.controller import controller
+from app.services.security import audit_log, validate_startup_config
+from app.services.telemetry import OutboundTelemetryPublisher
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 LAB_DIR = os.path.join(STATIC_DIR, "lab")
@@ -26,15 +28,37 @@ LAB_DIR = os.path.join(STATIC_DIR, "lab")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start the control loop on startup and stop it cleanly on shutdown."""
+    """Validate config, start control loop + optional outbound telemetry, stop cleanly."""
+    warnings = validate_startup_config(settings)
+    audit_log.configure_path(settings.audit_log_path)
+    for warn in warnings:
+        controller.log("WARN", f"Startup warning: {warn}")
     # Seed a believable recent log history so the Logs page isn't empty.
     controller.seed_history()
     # Start the control loop and have each tick push WS updates.
     controller.set_tick_hook(broadcast_snapshot)
     task = asyncio.create_task(controller.run())
+    telemetry_pub = None
+    telemetry_task = None
+    if settings.telemetry_url.strip():
+        telemetry_pub = OutboundTelemetryPublisher(
+            controller,
+            settings.telemetry_url,
+            token=settings.telemetry_token,
+            interval_s=settings.telemetry_interval_s,
+            allow_insecure_http=settings.telemetry_allow_insecure_http,
+        )
+        telemetry_task = asyncio.create_task(telemetry_pub.run())
     try:
         yield
     finally:
+        if telemetry_pub is not None and telemetry_task is not None:
+            telemetry_pub.stop()
+            telemetry_task.cancel()
+            try:
+                await telemetry_task
+            except asyncio.CancelledError:
+                pass
         controller.stop()
         task.cancel()
         try:

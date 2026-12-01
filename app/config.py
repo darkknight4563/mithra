@@ -145,6 +145,22 @@ class Settings(BaseSettings):
     # before Mithra grants supervisory 52-M reclose permissive.
     reclose_healthy_seconds: float = 5.0
 
+    # Security: API tokens (read-only vs control), audit log, outbound telemetry.
+    # Auth is off by default in SIMULATION; startup validation requires it in
+    # MODE=LIVE unless ALLOW_INSECURE_LIVE=true is set explicitly.
+    api_auth_enabled: bool = False
+    api_readonly_tokens: str = ""  # comma-separated bearer tokens (GET + /ws)
+    api_control_tokens: str = ""  # comma-separated bearer tokens (read + control)
+    allow_insecure_live: bool = False
+    audit_log_path: str = ""  # optional append-only JSONL audit file path
+
+    # Outbound-only telemetry push (disabled when empty). Strictly one-way:
+    # Mithra posts read-only snapshots and never executes commands from replies.
+    telemetry_url: str = ""
+    telemetry_token: str = ""
+    telemetry_interval_s: float = 10.0
+    telemetry_allow_insecure_http: bool = False
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a clean list of exact origins."""

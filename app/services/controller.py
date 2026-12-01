@@ -122,6 +122,7 @@ class Controller:
         gpu_release_step_kw: float = 50.0,
         relay: Optional[RelayInterface] = None,
         reclose_healthy_seconds: float = 5.0,
+        audit=None,
         now: Callable[[], datetime] = _utcnow,
     ) -> None:
         """Wire the controller to a PLC and miner fleet with tuning params."""
@@ -152,6 +153,7 @@ class Controller:
         self.gpu_release_step_kw = gpu_release_step_kw
         self.relay = relay
         self.reclose_healthy_seconds = reclose_healthy_seconds
+        self.audit = audit
         self._now = now
         self._discharge_since: Optional[datetime] = None
         self._reclose_healthy_since: Optional[datetime] = None
@@ -214,6 +216,17 @@ class Controller:
             return "HOLD"
         return "OK"
 
+    def _audit(self, action: str, target: str, outcome: str, detail: str = "") -> None:
+        """Record an autonomous controller action if an audit log is attached."""
+        if self.audit is not None:
+            self.audit.record(
+                actor=f"controller:{self.control_policy}",
+                action=action,
+                target=target,
+                outcome=outcome,
+                detail=detail,
+            )
+
     def _trip_all(self, reason: str, available_power: float = 0.0) -> None:
         """Fail-safe: every miner OFF, smoothing reset, state updated."""
         for m in self.miners.list_miners():
@@ -221,6 +234,7 @@ class Controller:
                 self.miners.set_power(m.id, "OFF")
         self._avg.clear()
         self._log("CRITICAL", reason)
+        self._audit("FAILSAFE", "fleet:all", "EXECUTED", reason)
         self._update_state(available_power=available_power)
 
     # ---- one control-loop iteration -------------------------------------
@@ -435,6 +449,7 @@ class Controller:
         self._precap_w = watts
         self.state.gpu_precap_w = watts
         self._log("INFO", f"GPU pre-cap {round(watts)} W x {gpu.gpus} GPUs")
+        self._audit("GPU_PRECAP", "gpu:tier", "EXECUTED", f"{round(watts)} W x {gpu.gpus} GPUs")
         return watts
 
     def _release_gpu_cap(self, gpu: GpuTierReading, headroom_kw: float, load_kw: float) -> None:
@@ -446,6 +461,7 @@ class Controller:
             self.gpu.set_power_limit_w(new_w)
         except Exception as exc:
             self._log("WARN", f"GPU cap release failed, holding cap: {exc}")
+            self._audit("GPU_CAP_RELEASE", "gpu:tier", "FAILED", str(exc))
             return
         if new_w >= gpu.default_limit_w:
             self._precap_w = None
@@ -453,6 +469,7 @@ class Controller:
         else:
             self._precap_w = new_w
             self._log("INFO", f"GPU cap raised to {round(new_w)} W")
+        self._audit("GPU_CAP_RELEASE", "gpu:tier", "EXECUTED", f"new cap {round(new_w)} W")
         self.state.gpu_precap_w = self._precap_w
 
     def _evaluate_reclose_interlock(
@@ -598,6 +615,12 @@ class Controller:
                 f"Shed {shed_n} miners{blk_note} ({round(shed_kw, 1)} kW) to target "
                 f"{round(target, 1)} kW ({reason})",
             )
+            self._audit(
+                "LOOP_REMOVE",
+                f"blocks:{','.join(shed_blocks)}" if shed_blocks else "fleet:miners",
+                "EXECUTED",
+                f"shed {shed_n} miners ({round(shed_kw, 1)} kW) to target {round(target, 1)} kW",
+            )
             decision = "REMOVE"
 
         relay_clear = relay is None or (
@@ -647,6 +670,9 @@ class Controller:
                 added += m.power_kw
                 load += m.power_kw
             if added:
+                self._audit(
+                    "LOOP_ADD", "fleet:miners", "EXECUTED", f"restored {round(added, 1)} kW"
+                )
                 decision = "ADD"
 
         self.state.target_kw = round(target, 2)
@@ -870,6 +896,7 @@ def build_controller(
     from app.services.gpu import get_gpu_tier
     from app.services.plc import get_plc
     from app.services.relay import get_relay
+    from app.services.security import audit_log
 
     return Controller(
         plc=get_plc(settings),
@@ -900,6 +927,7 @@ def build_controller(
         gpu_release_step_kw=settings.gpu_release_step_kw,
         relay=get_relay(settings),
         reclose_healthy_seconds=settings.reclose_healthy_seconds,
+        audit=audit_log,
     )
 
 

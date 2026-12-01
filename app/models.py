@@ -157,3 +157,15 @@ class LogEvent(CamelModel):
     timestamp: datetime = Field(default_factory=_utcnow)
     level: Literal["INFO", "WARN", "CRITICAL"]
     message: str
+
+
+class AuditEntry(CamelModel):
+    """Immutable audit record for a control action or access denial."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    actor: str
+    action: str
+    target: str
+    outcome: Literal["ALLOWED", "DENIED", "EXECUTED", "FAILED"]
+    detail: str = ""
+    source_ip: Optional[str] = None
