@@ -1,9 +1,10 @@
 {
-  "_comment": "Copy to fleet.json. firmware: bos (Braiins OS, pause/resume) | luxos (logon+curtail) | stock (read-only; needs a smart PDU to switch). priority 1 = shed last.",
+  "_comment": "Copy to fleet.json. firmware: bos (Braiins OS, pause/resume) | luxos (logon+curtail) | whatsminer (get_token+power_off/power_on) | stock (read-only; needs a smart PDU). priority 1 = shed last. block groups miners for atomic container/PDU shedding.",
   "miners": [
-    { "id": 1, "ip": "192.168.1.101", "priority": 1, "nominal_kw": 3.25, "firmware": "bos",   "label": "S21 rack A-1" },
-    { "id": 2, "ip": "192.168.1.102", "priority": 2, "nominal_kw": 3.25, "firmware": "bos",   "label": "S21 rack A-2" },
-    { "id": 3, "ip": "192.168.1.103", "priority": 3, "nominal_kw": 3.10, "firmware": "luxos", "label": "S19k rack B-1" },
-    { "id": 4, "ip": "192.168.1.104", "priority": 4, "nominal_kw": 3.10, "firmware": "stock", "label": "S19 stock fw (read-only)" }
+    { "id": 1, "ip": "192.168.1.101", "priority": 1, "nominal_kw": 3.25, "firmware": "bos",        "block": "block-A", "label": "S21 rack A-1" },
+    { "id": 2, "ip": "192.168.1.102", "priority": 2, "nominal_kw": 3.25, "firmware": "bos",        "block": "block-A", "label": "S21 rack A-2" },
+    { "id": 3, "ip": "192.168.1.103", "priority": 3, "nominal_kw": 3.10, "firmware": "luxos",      "block": "block-B", "label": "S19k rack B-1" },
+    { "id": 4, "ip": "192.168.1.104", "priority": 4, "nominal_kw": 3.40, "firmware": "whatsminer", "block": "block-B", "label": "M63S rack B-2" },
+    { "id": 5, "ip": "192.168.1.105", "priority": 5, "nominal_kw": 3.10, "firmware": "stock",      "block": "block-C", "label": "S19 stock fw (read-only)" }
   ]
 }

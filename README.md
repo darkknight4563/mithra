@@ -45,11 +45,12 @@ economics engine, and a live dashboard. MIT licensed.
   Bitcoin — returning NPV, IRR, payback, CO₂e avoided and the uplift the
   controller adds over a static build. Every default cites its source.
   Region presets: Permian, Bakken, Vaca Muerta, Oman, and a pessimist case.
-* **Shows it.** A single-file dashboard (served at `/`) with a live
-  power-vs-load chart, the fleet table with per-miner control, scenario
-  injection (ramp, sudden drop, noisy gas, under-frequency), an 82-second
-  scripted demo, and the ROI panel with API-driven sliders and a
-  print-to-PDF leave-behind.
+* **Shows it.** A single-file AI-tier host dashboard (served at `/`) showing
+  the firm AI band, interruptible miner reserve and per-firmware release
+  latency, grid-forming BESS state, 81U/52-M interlock status, active alerts,
+  a live SQLite historian SVG chart with CSV export, and activity/audit logs.
+  In `SIMULATION` mode the dashboard displays a provenance banner labelling
+  all outputs as **synthetic model, indicative parameters**.
 
 ## Control policies
 
@@ -88,31 +89,88 @@ can carry and brings it back safely.
 Without `GENSET_RATED_KW` the measured generator kW stands in for capacity,
 which is only meaningful in the simulator.
 
-Site drivers for the target policy (all off by default; see
-`docs/AI-TIER-REFERENCE.md` and `CHANGES-ai-tier.md`):
+Site drivers and operational layers for the target policy (all opt-in / off by
+default; see `docs/AI-TIER-REFERENCE.md` and `CHANGES-ai-tier.md`):
 
 * **Capacity:** `PLC_UNITS_ONLINE_REGISTER` and
   `PLC_UNIT_AVAILABLE_KW_REGISTERS` add units online and per-unit available
   kW to the genset `RegisterMap` (addresses verify-on-site).
 * **Battery:** `BESS_BACKEND=SUNSPEC` reads SunSpec Modbus (701 `W`, 713
-  `SoC`, fallback 802). `SIMULATED` is still there.
-* **AI tier:** `GPU_BACKEND=NVIDIA_SMI` (or `SIMULATED`, or the read-only
-  `REDFISH` stub). The priority reserve becomes the measured GPU kW, never
-  less than the enforced power limits, plus `AUX_PRIORITY_KW`, instead of
-  `RESERVED_PRIORITY_KW`. `POST /api/gpu/precap` caps the GPUs before a job
-  starts, and Mithra releases the cap by at most `GPU_RELEASE_STEP_KW` per
-  tick when the bus has room. **GPU caps are never protection.**
+  `SoC`, fallback 802). `SIMULATED` is available for local testing.
+* **AI tier (GPU):** `GPU_BACKEND=DCGM` (multi-host NVIDIA DCGM Exporter
+  `/metrics` + `dcgmi config --set -P`), `NVIDIA_SMI`, `REDFISH` (BMC chassis
+  power read + `PATCH .../Power` capping), or `SIMULATED`. The priority
+  reserve becomes the measured GPU kW, never less than the enforced power
+  limits, plus `AUX_PRIORITY_KW`. `POST /api/gpu/precap` caps the GPUs before
+  a known load step (via Slurm prolog or Kubernetes `initContainer` hooks in
+  `app/hooks/precap.py` and `scripts/hooks/`), and Mithra releases the cap by
+  at most `GPU_RELEASE_STEP_KW` per tick when the bus has room. **GPU caps
+  are never protection.**
+* **81U relay & 52-M breaker (read-only):** `RELAY_BACKEND=MODBUS` (presets:
+  `generic`, unverified `sel_751` and `abb_ref615`) or `SIMULATED`. Mithra
+  never writes to protection devices; when 52-M is open or 81U trips, Mithra
+  holds miners asleep and blocks its supervisory `reclosePermitted` permissive
+  until all miners are confirmed asleep and bus Hz has been healthy for
+  `RECLOSE_HEALTHY_SECONDS` (5.0 s).
+* **Miner fleet:** CGMiner/BTMiner API on port 4028 (`bos`, `luxos`,
+  `whatsminer`, read-only `stock`), atomic per-block shedding (`block` field
+  in `fleet.json`), and command-to-meter release latency logging per firmware
+  (`GET /api/miners/latency`).
+* **Security & outbound telemetry:** Role-based API tokens
+  (`API_READONLY_TOKENS` for `GET` + `/ws`, `API_CONTROL_TOKENS` for control
+  mutations; required in `MODE=LIVE` by startup validation), append-only
+  control `AuditLog` (`GET /api/audit`, optional `AUDIT_LOG_PATH` JSONL), and
+  one-way outbound HTTPS telemetry (`TELEMETRY_URL`).
+* **Storage, alerts & reliability:** SQLite time-series historian and alert
+  engine (`HISTORIAN_DB_PATH`, `GET /api/history`, `/api/history/export.csv`,
+  `/api/alerts`), supervisory watchdog with defined safe state (holds miners,
+  **never** sheds GPUs, `GET /api/watchdog`, `GET /health/ready`),
+  exponential-backoff crash supervisor (`scripts/systemd/mithra.service`), and
+  configurable non-truncating log buffer (`MAX_LOGS=2000`).
+
+## CLIs & Engineering Tools
+
+All simulation, calibration, demo, and commissioning outputs below are
+labelled **synthetic model, indicative parameters** until calibrated on real
+site recordings:
+
+```bash
+# 1. Study calibration engine: fit H, Te, ramp_up, and miner latency from CSV
+#    (or --synthetic to generate a sample trace from app/sim/plant.py) and write HTML + PDF
+python -m app.study.cli --synthetic --out-dir ./study-out
+python -m app.study.cli --csv site_trace.csv --out-dir ./study-out --site-data
+
+# 2. Local emulated Modbus TCP site (DSE Unit 1, ComAp Unit 2, SunSpec Unit 3, 81U Relay Unit 4)
+python -m app.sim.modbus_server
+
+# 3. GPU pre-cap & stepped-release demo on app/sim/plant.py
+python -m app.sim.gpu_demo
+
+# 4. Scheduler pre-job GPU cap hook (Slurm prolog / Kubernetes initContainer)
+python -m app.hooks.precap --mode slurm --url http://127.0.0.1:8000 --cap-w 250
+python -m app.hooks.precap --mode k8s   --url http://127.0.0.1:8000 --cap-w 250
+
+# 5. Staged commissioning CLI (human-in-the-loop stop + signed JSON/HTML/PDF report)
+python -m app.commissioning.cli run --site-name "Demo" --operator "Ali" \
+    --mode sim --stage both --signing-key "$MITHRA_SIGNING_KEY" --out-dir ./comm-out
+python -m app.commissioning.cli verify ./comm-out/commissioning-report.json \
+    --signing-key "$MITHRA_SIGNING_KEY"
+```
 
 ## What it is not (yet)
 
-* It has run against **simulated** hardware and mocked Modbus/CGMiner
-  endpoints. The drivers are unit-tested against canned replies; they have
-  not yet been proven on a wellhead. The `dse_gencomm` register offsets are
-  taken from the GenComm listing and are marked unverified until someone
-  confirms them on a panel.
-* No authentication on the API. Put it behind a VPN or a reverse proxy.
+* **Every model and test number is synthetic.** All drivers (`ModbusGenset`,
+  `SunSpecBess`, `ModbusRelay`, `DcgmGpuTier`, `NvidiaSmiGpuTier`,
+  `RedfishGpuTier`, `CgminerFleetService` including Whatsminer) have run only
+  against mocks, simulators, and the local loopback Modbus TCP emulator —
+  none has yet run on a real wellhead or GPU cluster.
+* Unverified hardware maps (`dse_gencomm`, `comap_intelig`, `sel_751`,
+  `abb_ref615`, SunSpec power sign/scale, Whatsminer v2 AES-256-ECB write
+  encryption, and vendor Redfish `Power` schemas) must be confirmed on site
+  with the host's protection engineer before LIVE deployment.
 * Single controller per process by design (`--workers 1`); it is a site
-  controller, not a fleet-of-sites platform.
+  controller, not a multi-site cloud platform. Deploy behind reverse-proxy TLS
+  or a site VPN when passing bearer tokens over a LAN.
 
 ## Run it
 
@@ -140,41 +198,68 @@ FLEET_CONFIG=fleet.json        # copy fleet.example.json and edit
 ## Test
 
 ```bash
-make test        # pytest -q — 89 tests, no network, no hardware
+python -m pytest             # 216 tests (unit, study, closed-loop, real loopback Modbus TCP)
 flake8 app tests && pydocstyle app
 python scripts/verify_live.py https://your-deployment   # behavioural check against a running instance
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `flake8 app tests` and the
+full `pytest` suite (including the three `AI-TIER-REFERENCE.md` disturbance
+acceptance tests against `app/sim/plant.py` and over real local Modbus TCP) on
+every push and pull request.
 
 ## Layout
 
 ```
 app/
-  main.py                 FastAPI app, control loop lifecycle, dashboard
-  config.py               settings (.env) — mode, Modbus, governor, fleet
+  main.py                 FastAPI app, supervised control loop, watchdog, dashboard
+  config.py               settings (.env) — mode, Modbus, governor, fleet, auth, historian
   models.py / schemas.py  domain models and the camelCase wire contract
-  routers/                plc · miners · controller · logs · scenario · demo · economics · ws
+  routers/                plc · miners · controller · logs · history · scenario · demo · economics · site · ws
   services/
-    controller.py         the loop: smoothing, hysteresis, frequency governor, failsafe, demo
+    controller.py         supervisory loop (legacy + target), block shedding, 52-M interlock, failsafe
     plc.py                PlcInterface, SimulatedPlc, single-register RealPlc
     bess.py               BessInterface, SimulatedBess, SunSpecBess (battery power + SOC)
-    gpu.py                GPU tier: simulated, nvidia-smi, Redfish stub (power, caps)
-    genset.py             ModbusGenset + RegisterMap presets (kW · Hz · alarms)
-    miners.py             simulated fleet
-    fleet.py              real fleet over the CGMiner/BOSminer/LuxOS API
+    gpu.py                GPU tier: simulated, DCGM, nvidia-smi, Redfish power & capping
+    relay.py              read-only 81U relay & 52-M breaker driver (simulated + Modbus TCP)
+    genset.py             ModbusGenset + RegisterMap presets (kW · Hz · alarms · capacity)
+    miners.py             simulated fleet (with block shedding + LatencyTracker)
+    fleet.py              real fleet over CGMiner/BTMiner (BOS, LuxOS, Whatsminer, stock) + LatencyTracker
+    security.py           role-based API tokens, AuditLog, startup config validation
+    telemetry.py          outbound-only one-way HTTPS telemetry publisher
+    storage.py            SQLite time-series historian and supervisory AlertEngine
+    watchdog.py           ControllerWatchdog (safe state: hold miners, never shed GPUs) + restart supervisor
     economics.py          dual-workload ROI engine
-  static/index.html       dashboard
-tests/                    89 tests: controller, governor, PLC, genset, fleet, economics, API, deploy config
-scripts/verify_live.py    single-controller and demo checks against a live URL
+  sim/
+    plant.py              single Python island-bus plant model (ported from model.mjs)
+    harness.py            closed-loop Controller (1 s) vs IslandPlant (2 ms) test harness
+    modbus_server.py      pymodbus 3.13 local emulator (DSE, ComAp, SunSpec, 81U relay)
+    gpu_demo.py           training-job GPU pre-cap & stepped-release CLI demo
+  study/                  CSV/historian ingest, H/Te/ramp_up/latency calibration, HTML + PDF study reports
+  hooks/                  Slurm prolog & Kubernetes initContainer GPU pre-cap hooks
+  commissioning/          staged HITL commissioning CLI + HMAC-SHA256 signed JSON/HTML/PDF reports
+  static/index.html       AI-tier host control dashboard
+scripts/
+  hooks/                  slurm-prolog.sh · k8s-precap-job.yaml
+  systemd/                mithra.service (Restart=always, WatchdogSec=30, --workers 1)
+  verify_live.py          single-controller and demo checks against a live URL
+tests/                    216 tests covering unit, parity, study, closed-loop, Modbus TCP, security, reliability, commissioning
 ```
 
 ## API
 
-`GET /api/plc/latest` · `GET /api/miners` · `POST /api/miners/{id}/power` ·
-`GET /api/controller/state` · `PUT /api/controller/config` · `GET /api/logs` ·
-`POST /api/scenario` · `POST /api/demo/run` · `POST /api/demo/failsafe` · `GET /api/roi/defaults` ·
-`POST /api/roi/calculate` · `GET /api/bess` · `GET /api/gpu` · `GET /api/capacity` ·
-`POST /api/gpu/precap` · `WS /ws` (snapshots every tick). Full schema at
-`/docs`.
+* **Read-only (`require_read`):** `GET /api/plc/latest` · `GET /api/miners` ·
+  `GET /api/miners/latency` · `GET /api/controller/state` · `GET /api/logs` ·
+  `GET /api/audit` · `GET /api/history` · `GET /api/history/export.csv` ·
+  `GET /api/alerts` · `GET /api/bess` · `GET /api/gpu` · `GET /api/capacity` ·
+  `GET /api/relay` · `GET /api/watchdog` · `GET /api/roi/defaults` ·
+  `POST /api/roi/calculate` · `WS /ws` (snapshots every tick).
+* **Control (`require_control`, audited):** `POST /api/miners/{id}/power` ·
+  `POST /api/miners/blocks/{block}/power` · `PUT /api/controller/config` ·
+  `POST /api/gpu/precap` · `POST /api/alerts/{id}/ack` · `POST /api/scenario` ·
+  `POST /api/sim/*` · `POST /api/demo/run` · `POST /api/demo/failsafe`.
+* **Health (public):** `GET /health` (liveness) · `GET /health/ready`
+  (readiness: `503` if watchdog safe state is active). Full schema at `/docs`.
 
 ## Deploy
 

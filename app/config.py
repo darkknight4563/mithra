@@ -108,16 +108,72 @@ class Settings(BaseSettings):
 
     # Priority AI (GPU) tier. NONE = no reading (RESERVED_PRIORITY_KW is used);
     # SIMULATED = in-process fake; NVIDIA_SMI = nvidia-smi on GPU_SMI_COMMAND;
-    # REDFISH = BMC chassis power (read-only stub). See app/services/gpu.py.
-    gpu_backend: Literal["NONE", "SIMULATED", "NVIDIA_SMI", "REDFISH"] = "NONE"
+    # DCGM = NVIDIA DCGM Exporter /metrics + dcgmi config --set -P;
+    # REDFISH = BMC chassis power + PATCH power capping. See app/services/gpu.py.
+    gpu_backend: Literal["NONE", "SIMULATED", "NVIDIA_SMI", "DCGM", "REDFISH"] = "NONE"
     gpu_smi_command: str = "nvidia-smi"  # e.g. "ssh gpu01 nvidia-smi"
+    gpu_dcgm_exporter_urls: str = ""  # comma list, e.g. "http://gpu01:9400/metrics"
+    gpu_dcgm_hosts: str = ""  # comma list of nv-hostengine endpoints, e.g. "gpu01:5555"
+    gpu_dcgm_command: str = "dcgmi"  # dcgmi binary or prefix
+    gpu_dcgm_min_limit_w: float = 200.0  # fallback per-GPU min limit when not exported
+    gpu_dcgm_default_limit_w: float = 700.0  # fallback per-GPU default limit
     gpu_redfish_url: str = ""  # https://bmc-host
     gpu_redfish_chassis: str = ""  # comma list of Chassis ids
     gpu_redfish_user: str = ""
     gpu_redfish_password: str = ""
+    gpu_redfish_gpus_per_chassis: int = 8
+    gpu_redfish_chassis_base_w: float = 0.0
+    gpu_redfish_min_limit_w: float | None = None
+    gpu_redfish_default_limit_w: float | None = None
     aux_priority_kw: float = 0.0  # cooling/controls added to measured GPU kW
     gpu_precap_w: float = 0.0  # per-GPU pre-cap; 0 = the GPU's minimum limit
     gpu_release_step_kw: float = 50.0  # max tier kW released per tick after a pre-cap
+
+    # 81U relay & 52-M miner-feeder breaker (read-only; see app/services/relay.py).
+    # NONE = not read; SIMULATED = in-process fake; MODBUS = Modbus TCP reader.
+    relay_backend: Literal["NONE", "SIMULATED", "MODBUS"] = "NONE"
+    relay_host: str = "127.0.0.1"
+    relay_port: int = 502
+    relay_unit_id: int = 1
+    relay_map: str = "generic"
+    relay_status_register: int | None = None
+    relay_breaker_register: int | None = None
+    relay_pickup_mask: int | None = None
+    relay_trip_mask: int | None = None
+    relay_breaker_closed_mask: int | None = None
+    # Seconds of healthy bus Hz required (with all miners confirmed asleep)
+    # before Mithra grants supervisory 52-M reclose permissive.
+    reclose_healthy_seconds: float = 5.0
+
+    # Security: API tokens (read-only vs control), audit log, outbound telemetry.
+    # Auth is off by default in SIMULATION; startup validation requires it in
+    # MODE=LIVE unless ALLOW_INSECURE_LIVE=true is set explicitly.
+    api_auth_enabled: bool = False
+    api_readonly_tokens: str = ""  # comma-separated bearer tokens (GET + /ws)
+    api_control_tokens: str = ""  # comma-separated bearer tokens (read + control)
+    allow_insecure_live: bool = False
+    audit_log_path: str = ""  # optional append-only JSONL audit file path
+
+    # Outbound-only telemetry push (disabled when empty). Strictly one-way:
+    # Mithra posts read-only snapshots and never executes commands from replies.
+    telemetry_url: str = ""
+    telemetry_token: str = ""
+    telemetry_interval_s: float = 10.0
+    telemetry_allow_insecure_http: bool = False
+
+    # SQLite time-series historian & alerts store. ":memory:" keeps tests clean;
+    # set to a file path (e.g. "data/mithra-historian.db") in deployments.
+    historian_db_path: str = ":memory:"
+    historian_retention_days: float = 30.0
+
+    # Reliability: rolling buffers, watchdog safe state, and restart policy.
+    max_logs: int = 2000  # prevents truncating scripted demo / disturbance history
+    max_readings: int = 3600  # 1 hour of 1 s readings in memory
+    watchdog_timeout_s: float = 30.0  # enter safe state if loop misses heartbeats
+    watchdog_max_restarts: int = 5  # consecutive loop crash restarts before latching
+    watchdog_backoff_initial_s: float = 1.0
+    watchdog_backoff_max_s: float = 30.0
+    watchdog_heartbeat_path: str = ""  # optional file touched per tick for host monitor
 
     @property
     def cors_origins_list(self) -> list[str]:

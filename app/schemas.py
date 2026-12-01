@@ -8,7 +8,19 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import BessReading, GpuTierReading, LogEvent, Miner, PlcReading
+from app.models import (
+    AlertItem,
+    AuditEntry,
+    BessReading,
+    FirmwareLatencyStats,
+    GpuTierReading,
+    LogEvent,
+    Miner,
+    PlcReading,
+    RelayReading,
+    ReleaseLatencyEvent,
+    TelemetrySample,
+)
 
 
 class ControllerStateOut(BaseModel):
@@ -40,6 +52,9 @@ class ControllerStateOut(BaseModel):
     bessKw: Optional[float] = None
     bessSocPct: Optional[float] = None
     dataStale: bool = False
+    breaker52mClosed: Optional[bool] = None
+    relay81uTrip: Optional[bool] = None
+    reclosePermitted: Optional[bool] = None
 
     @classmethod
     def from_state(cls, s) -> "ControllerStateOut":
@@ -64,6 +79,9 @@ class ControllerStateOut(BaseModel):
             bessKw=s.bess_kw,
             bessSocPct=s.bess_soc_pct,
             dataStale=s.data_stale,
+            breaker52mClosed=s.breaker_52m_closed,
+            relay81uTrip=s.relay_81u_trip,
+            reclosePermitted=s.reclose_permitted,
         )
 
 
@@ -88,6 +106,21 @@ class MinerResponse(BaseModel):
     miner: Miner
 
 
+class BlockPowerResponse(BaseModel):
+    """Envelope for a per-block miner power command."""
+
+    block: str
+    state: Literal["ON", "OFF"]
+    miners: list[Miner]
+
+
+class FleetLatencyResponse(BaseModel):
+    """Command-to-meter release latency stats grouped by miner firmware."""
+
+    byFirmware: dict[str, FirmwareLatencyStats]
+    events: list[ReleaseLatencyEvent]
+
+
 class ControllerStateResponse(BaseModel):
     """Envelope for the controller state."""
 
@@ -98,6 +131,48 @@ class LogsResponse(BaseModel):
     """Envelope for a list of log events."""
 
     items: list[LogEvent]
+    total: int = 0
+    dropped: int = 0
+
+
+class WatchdogStateResponse(BaseModel):
+    """Reliability watchdog and safe-state supervisor snapshot."""
+
+    healthy: bool
+    safeStateActive: bool
+    safeStateReason: Optional[str] = None
+    lastBeatAgeS: float
+    timeoutS: float
+    beatCount: int
+    restartCount: int
+    minersHeld: bool
+    gpuUntouched: bool = True
+
+
+class AuditLogResponse(BaseModel):
+    """Envelope for control-action audit entries."""
+
+    items: list[AuditEntry]
+
+
+class HistoryResponse(BaseModel):
+    """Envelope for SQLite time-series historian samples."""
+
+    count: int
+    items: list[TelemetrySample]
+
+
+class AlertsResponse(BaseModel):
+    """Envelope for operational alerts."""
+
+    activeCount: int
+    items: list[AlertItem]
+
+
+class AlertResponse(BaseModel):
+    """Envelope for a single alert (e.g. after acknowledgement)."""
+
+    alert: AlertItem
 
 
 # ---- request bodies ----------------------------------------------------------
@@ -161,6 +236,17 @@ class PrecapResponse(BaseModel):
     """The per-GPU cap actually applied (clamped to the GPU's range)."""
 
     capW: float
+
+
+class RelayStateResponse(BaseModel):
+    """Read-only 81U relay & 52-M breaker status and supervisory reclose permissive."""
+
+    backend: str
+    reading: Optional[RelayReading] = None
+    stale: bool = False
+    minersConfirmedAsleep: bool = False
+    reclosePermitted: bool = False
+    recloseBlockedReason: Optional[str] = None
 
 
 class ScenarioCommand(BaseModel):

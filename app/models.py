@@ -66,6 +66,15 @@ class GpuTierReading(CamelModel):
     default_limit_w: Optional[float] = None  # per-GPU limit to release back to
 
 
+class RelayReading(CamelModel):
+    """Read-only status from the 81U under-frequency relay and 52-M breaker."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    pickup_81u: bool = False  # 81U under-frequency pickup element active
+    trip_81u: bool = False  # 81U trip output active
+    breaker_52m_closed: bool = True  # True = 52-M closed, False = open
+
+
 class Miner(CamelModel):
     """State of a single mining unit."""
 
@@ -76,6 +85,32 @@ class Miner(CamelModel):
     power_kw: float
     hashrate_mhs: Optional[float] = None
     last_seen: datetime = Field(default_factory=_utcnow)
+    block: Optional[str] = None  # optional PDU / container block name
+    firmware: Optional[str] = None  # bos | luxos | whatsminer | stock | simulated
+
+
+class ReleaseLatencyEvent(CamelModel):
+    """One measured command-to-release curtailment latency sample."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    miner_id: int
+    block: Optional[str] = None
+    firmware: str
+    command_kw: float
+    latency_s: float
+    source: Literal["meter", "api"] = "meter"
+
+
+class FirmwareLatencyStats(CamelModel):
+    """Summary of measured curtailment release latencies for one firmware type."""
+
+    firmware: str
+    count: int
+    min_s: float
+    median_s: float
+    p95_s: float
+    max_s: float
+    last_s: float
 
 
 class ControllerState(BaseModel):
@@ -110,6 +145,10 @@ class ControllerState(BaseModel):
     priority_kw: Optional[float] = None
     priority_basis: Literal["static", "measured"] = "static"
     gpu_precap_w: Optional[float] = None  # per-GPU cap while a pre-cap releases
+    # 81U relay & 52-M miner feeder status (None when no relay driver configured).
+    breaker_52m_closed: Optional[bool] = None
+    relay_81u_trip: Optional[bool] = None
+    reclose_permitted: Optional[bool] = None
 
 
 class LogEvent(CamelModel):
@@ -118,3 +157,46 @@ class LogEvent(CamelModel):
     timestamp: datetime = Field(default_factory=_utcnow)
     level: Literal["INFO", "WARN", "CRITICAL"]
     message: str
+
+
+class AuditEntry(CamelModel):
+    """Immutable audit record for a control action or access denial."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    actor: str
+    action: str
+    target: str
+    outcome: Literal["ALLOWED", "DENIED", "EXECUTED", "FAILED"]
+    detail: str = ""
+    source_ip: Optional[str] = None
+
+
+class TelemetrySample(CamelModel):
+    """One persisted time-series snapshot recorded per control-loop tick."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    generator_kw: float
+    frequency_hz: Optional[float] = None
+    capacity_kw: Optional[float] = None
+    priority_kw: Optional[float] = None
+    mining_load_kw: float = 0.0
+    target_kw: Optional[float] = None
+    bess_kw: Optional[float] = None
+    bess_soc_pct: Optional[float] = None
+    active_miners: int = 0
+    breaker_52m_closed: Optional[bool] = None
+    relay_81u_trip: Optional[bool] = None
+    data_stale: bool = False
+    decision: str = "NONE"
+
+
+class AlertItem(CamelModel):
+    """Structured operational alert raised by the supervisory alert engine."""
+
+    id: int
+    timestamp: datetime = Field(default_factory=_utcnow)
+    severity: Literal["INFO", "WARN", "CRITICAL"]
+    code: str
+    message: str
+    active: bool = True
+    acknowledged: bool = False

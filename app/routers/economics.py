@@ -5,13 +5,14 @@ builds its sliders from /api/roi/defaults, so defaults, ranges and citations
 live only in app.services.economics (never duplicated in the frontend).
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic.alias_generators import to_camel
 
 from app.services import economics
 from app.services.economics import RoiInputs, RoiResult
+from app.services.security import require_read
 
-router = APIRouter(prefix="/api/roi", tags=["roi"])
+router = APIRouter(prefix="/api/roi", tags=["roi"], dependencies=[Depends(require_read)])
 
 
 @router.post("/calculate", response_model=RoiResult)

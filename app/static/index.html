@@ -3,1091 +3,593 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Mithra — Flare Control</title>
+<title>Mithra — AI-Tier Host Control</title>
 <style>
-  /* ============ Design tokens — "mission control" signature theme ============ */
   :root {
-    --bg: #0a0d12;
+    --bg: #080c12;
     --bg-grid: rgba(255,255,255,0.025);
-    --panel: #11151c;
-    --panel-2: #151b24;
-    --panel-hi: #1b232e;
-    --line: rgba(255,255,255,0.07);
-    --line-2: rgba(255,255,255,0.12);
+    --panel: #101621;
+    --panel-2: #141c29;
+    --line: rgba(255,255,255,0.08);
+    --line-2: rgba(255,255,255,0.14);
     --txt: #e6edf3;
-    --txt-dim: #8b97a7;
-    --txt-faint: #5b6675;
-    --accent: #ff7a1a;          /* flare orange — the signature */
-    --accent-soft: rgba(255,122,26,0.14);
-    --cyan: #34c3ff;            /* available power */
-    --cyan-soft: rgba(52,195,255,0.14);
-    --green: #2ee6a6;
-    --amber: #ffb020;
-    --red: #ff5468;
-    --info: #34c3ff;
-    --warn: #ffb020;
-    --crit: #ff5468;
-    --radius: 14px;
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --txt-dim: #8b99ab;
+    --accent: #38bdf8;
+    --amber: #f59e0b;
+    --green: #22c55e;
+    --red: #ef4444;
+    --purple: #a78bfa;
+    --radius: 12px;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Consolas, monospace;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --shadow: 0 1px 0 rgba(255,255,255,0.03) inset, 0 10px 30px -12px rgba(0,0,0,0.6);
   }
   html[data-theme="light"] {
-    --bg: #eef1f5;
+    --bg: #eef2f6;
     --bg-grid: rgba(0,0,0,0.03);
     --panel: #ffffff;
-    --panel-2: #f6f8fa;
-    --panel-hi: #eef2f6;
+    --panel-2: #f7f9fc;
     --line: rgba(0,0,0,0.08);
-    --line-2: rgba(0,0,0,0.14);
-    --txt: #0f1722;
-    --txt-dim: #5a6675;
-    --txt-faint: #8a96a5;
-    --accent-soft: rgba(255,122,26,0.12);
-    --cyan: #0d8bd1;
-    --cyan-soft: rgba(13,139,209,0.12);
-    --green: #119e74;
-    --shadow: 0 1px 2px rgba(0,0,0,0.04), 0 12px 28px -16px rgba(0,0,0,0.25);
+    --line-2: rgba(0,0,0,0.15);
+    --txt: #0f172a;
+    --txt-dim: #475569;
+    --accent: #0284c7;
+    --green: #15803d;
+    --red: #dc2626;
   }
-
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
   body {
     margin: 0;
     font-family: var(--sans);
     background:
-      radial-gradient(1200px 600px at 80% -10%, rgba(255,122,26,0.06), transparent 60%),
       linear-gradient(var(--bg-grid) 1px, transparent 1px) 0 0 / 100% 28px,
       linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px) 0 0 / 28px 100%,
       var(--bg);
     color: var(--txt);
-    -webkit-font-smoothing: antialiased;
     font-size: 14px;
     line-height: 1.45;
   }
-  .wrap { max-width: 1480px; margin: 0 auto; padding: 18px 22px 40px; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 16px 22px 42px; }
 
-  /* ============ Top bar ============ */
+  .banner {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    margin-bottom: 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  html[data-theme="light"] .banner { color: #78350f; background: #fef3c7; }
+
   .topbar {
-    display: flex; align-items: center; gap: 18px;
-    padding: 12px 4px 18px;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    padding: 6px 0 16px;
   }
-  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 11px; }
   .mark {
-    width: 38px; height: 38px; border-radius: 11px;
-    background: linear-gradient(145deg, #ff9a3c, var(--accent));
-    display: grid; place-items: center;
-    box-shadow: 0 6px 18px -6px rgba(255,122,26,0.7), 0 0 0 1px rgba(255,255,255,0.08) inset;
-    flex: 0 0 auto;
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(145deg, #38bdf8, #0284c7);
+    display: grid; place-items: center; font-weight: 800; color: #04101d; font-family: var(--mono);
   }
-  .brand h1 { font-size: 16px; margin: 0; letter-spacing: 0.2px; font-weight: 700; }
-  .brand .sub { font-size: 11px; color: var(--txt-dim); letter-spacing: 1.4px; text-transform: uppercase; }
+  .brand h1 { margin: 0; font-size: 17px; }
+  .brand .sub { font-size: 11px; color: var(--txt-dim); text-transform: uppercase; letter-spacing: 1.2px; }
   .spacer { flex: 1; }
-  .stat-strip { display: flex; align-items: center; gap: 18px; color: var(--txt-dim); font-family: var(--mono); font-size: 12px; }
-  .stat-strip b { color: var(--txt); font-weight: 600; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .dot.live { background: var(--green); box-shadow: 0 0 0 0 rgba(46,230,166,0.6); animation: pulse 2s infinite; }
-  .dot.dead { background: var(--red); }
-  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(46,230,166,0.5)} 70%{box-shadow:0 0 0 7px rgba(46,230,166,0)} 100%{box-shadow:0 0 0 0 rgba(46,230,166,0)} }
-
   .pill {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line-2);
-    background: var(--panel-2); color: var(--txt-dim); font-family: var(--mono); font-size: 12px;
-    cursor: pointer; transition: .15s; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2);
+    background: var(--panel-2); color: var(--txt); font-family: var(--mono); font-size: 12px;
+    text-decoration: none; cursor: pointer;
   }
-  .pill:hover { border-color: var(--accent); color: var(--txt); }
-  .icon-btn {
-    width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--line-2);
-    background: var(--panel-2); color: var(--txt-dim); cursor: pointer; font-size: 16px;
-    display: grid; place-items: center; transition: .15s;
-  }
-  .icon-btn:hover { color: var(--txt); border-color: var(--accent); }
+  .pill:hover { border-color: var(--accent); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .dot.dead { background: var(--red); }
 
-  /* ============ KPI cards ============ */
   .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 1020px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .kpis { grid-template-columns: 1fr; } }
+
   .card {
     background: linear-gradient(180deg, var(--panel), var(--panel-2));
-    border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 17px;
   }
-  .kpi { padding: 16px 18px; position: relative; overflow: hidden; }
-  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--txt-dim); display:flex; align-items:center; gap:7px; }
-  .kpi .val { font-family: var(--mono); font-size: 32px; font-weight: 650; margin-top: 8px; letter-spacing: -0.5px; }
-  .kpi .val .u { font-size: 14px; color: var(--txt-dim); font-weight: 500; margin-left: 4px; }
-  .kpi .accent-bar { position:absolute; left:0; top:0; bottom:0; width:3px; }
-  .kpi.k1 .accent-bar{background:var(--cyan)} .kpi.k2 .accent-bar{background:var(--accent)}
-  .kpi.k3 .accent-bar{background:var(--green)} .kpi.k4 .accent-bar{background:var(--amber)}
-  .flash { animation: flash .5s; }
-  @keyframes flash { 0%{ color: var(--accent);} 100%{} }
-
-  /* ============ Layout grid ============ */
-  .grid { display: grid; grid-template-columns: 1fr 360px; gap: 14px; }
-  @media (max-width: 1080px){ .grid{ grid-template-columns: 1fr } .kpis{ grid-template-columns: repeat(2,1fr) } }
-
-  .panel-h { display:flex; align-items:center; gap:10px; padding: 15px 18px; border-bottom: 1px solid var(--line); }
-  .panel-h h2 { font-size: 14px; margin:0; font-weight: 650; letter-spacing:.2px; }
-  .panel-h .desc { font-size: 12px; color: var(--txt-dim); }
-  .panel-h .right { margin-left:auto; display:flex; align-items:center; gap:10px; }
-  .badge-live { display:inline-flex; align-items:center; gap:6px; font-size:11px; color:var(--green); font-family:var(--mono); }
-
-  /* SIMULATION badge — kept honest & visible */
-  .sim-badge { display:inline-flex; align-items:center; gap:7px; padding:7px 13px; border-radius:999px;
-    background: var(--accent-soft); color: var(--accent); border:1px solid rgba(255,122,26,.45);
-    font-family:var(--mono); font-size:11px; font-weight:700; letter-spacing:1.5px; }
-  .sim-badge .pdot { width:7px; height:7px; border-radius:50%; background:var(--accent); animation: pulse 2s infinite; }
-
-  /* Failsafe banner */
-  .failsafe-banner { display:none; align-items:center; gap:14px; margin: 0 0 14px; padding: 15px 20px;
-    border-radius: var(--radius); background: linear-gradient(90deg, rgba(255,84,104,.20), rgba(255,84,104,.05));
-    border:1px solid rgba(255,84,104,.55); color: var(--red); font-weight:700; letter-spacing:.3px; animation: fsPulse 1.3s infinite; }
-  .failsafe-banner.show { display:flex; }
-  .failsafe-banner .big { font-size:19px; }
-  @keyframes fsPulse { 50% { border-color: rgba(255,84,104,.95); box-shadow: 0 0 0 1px rgba(255,84,104,.4); } }
-
-  /* Demo buttons */
-  .demo-btn { display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:11px; border:1px solid var(--accent);
-    background: linear-gradient(180deg, rgba(255,122,26,.20), rgba(255,122,26,.06)); color: var(--txt); cursor:pointer;
-    width:100%; font-family:var(--sans); font-size:14px; font-weight:650; transition:.15s; text-align:left; }
-  .demo-btn:hover { background: rgba(255,122,26,.26); transform: translateY(-1px); }
-  .demo-btn:disabled { opacity:.5; cursor:wait; transform:none; }
-  .demo-btn .em { width:36px; height:36px; border-radius:9px; display:grid; place-items:center; background:var(--accent); color:#1a0d00; font-size:17px; flex:0 0 auto; }
-  .demo-btn .d { font-size:11px; color:var(--txt-dim); font-weight:500; }
-  .fs-btn { border-color: rgba(255,84,104,.5); background: rgba(255,84,104,.08); }
-  .fs-btn:hover { background: rgba(255,84,104,.16); }
-  .fs-btn .em { background: var(--red); color:#fff; }
-
-  .table-scroll { max-height: 430px; overflow-y: auto; }
-
-  /* ============ Chart ============ */
-  .chart-body { padding: 14px 14px 8px; }
-  #chart { width: 100%; height: 280px; display:block; }
-  .legend { display:flex; gap:18px; justify-content:center; padding: 4px 0 12px; font-size:12px; color:var(--txt-dim); font-family:var(--mono); }
-  .legend i { width:18px; height:3px; border-radius:2px; display:inline-block; vertical-align:middle; margin-right:7px; }
-
-  /* ============ Scenario controls ============ */
-  .scn { padding: 14px; display:flex; flex-direction:column; gap:10px; }
-  .scn-btn {
-    display:flex; align-items:center; gap:12px; padding: 13px 14px; border-radius: 11px;
-    border:1px solid var(--line-2); background: var(--panel-2); color: var(--txt); cursor:pointer;
-    text-align:left; transition:.15s; width:100%; font-family: var(--sans); font-size:13px;
+  .kpi { position: relative; overflow: hidden; }
+  .kpi::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--accent);
   }
-  .scn-btn:hover { border-color: var(--accent); background: var(--panel-hi); transform: translateY(-1px); }
-  .scn-btn .em { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; font-size:16px; flex:0 0 auto; }
-  .scn-btn .t { font-weight:600; } .scn-btn .d { font-size:11px; color:var(--txt-dim); }
-  .scn-btn.active { border-color: var(--accent); background: var(--accent-soft); }
-  .scn-up .em{ background: rgba(46,230,166,.14); color: var(--green);}
-  .scn-down .em{ background: rgba(255,84,104,.14); color: var(--red);}
-  .scn-noisy .em{ background: var(--accent-soft); color: var(--accent);}
-  .scn-note { font-size:11px; color:var(--txt-faint); padding: 2px 4px; line-height:1.6; }
+  .kpi.k-miner::before { background: var(--amber); }
+  .kpi.k-bess::before { background: var(--green); }
+  .kpi.k-relay::before { background: var(--purple); }
+  .kpi .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 1.1px; color: var(--txt-dim); }
+  .kpi .val { font-family: var(--mono); font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .kpi .val .u { font-size: 13px; color: var(--txt-dim); font-weight: 500; margin-left: 4px; }
+  .kpi .meta { margin-top: 6px; font-size: 12px; color: var(--txt-dim); font-family: var(--mono); }
 
-  /* ============ Miners table ============ */
-  table { width:100%; border-collapse: collapse; }
-  thead th {
-    text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--txt-dim);
-    padding: 10px 16px; border-bottom:1px solid var(--line); font-weight:600;
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    font-family: var(--mono); font-weight: 600;
   }
-  tbody td { padding: 12px 16px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:middle; }
-  tbody tr:last-child td { border-bottom:0; }
-  tbody tr:hover { background: var(--panel-2); }
-  .mono { font-family: var(--mono); }
-  .prio { display:inline-grid; place-items:center; min-width:30px; height:24px; padding:0 8px; border-radius:7px;
-          background:var(--panel-hi); border:1px solid var(--line-2); font-family:var(--mono); font-size:12px; color:var(--txt-dim); }
-  .sbadge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:700; letter-spacing:.4px; font-family:var(--mono); }
-  .s-on{ background:rgba(46,230,166,.14); color:var(--green);}
-  .s-off{ background:rgba(139,151,167,.14); color:var(--txt-dim);}
-  .s-booting{ background:rgba(255,176,32,.16); color:var(--amber);}
-  .s-error{ background:rgba(255,84,104,.16); color:var(--red);}
-  .s-booting .pd{ animation: blink 1s infinite; }
-  @keyframes blink { 50%{opacity:.3} }
-  .act {
-    border:1px solid var(--line-2); background:var(--panel-2); color:var(--txt); padding:7px 13px; border-radius:8px;
-    cursor:pointer; font-size:12px; font-weight:600; transition:.15s; font-family:var(--sans);
+  .b-ok { background: rgba(34,197,94,0.16); color: var(--green); }
+  .b-warn { background: rgba(245,158,11,0.16); color: var(--amber); }
+  .b-crit { background: rgba(239,68,68,0.18); color: var(--red); }
+  .b-info { background: rgba(56,189,248,0.16); color: var(--accent); }
+
+  .grid-main { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 14px; }
+  @media (max-width: 1020px) { .grid-main { grid-template-columns: 1fr; } }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 10px;
   }
-  .act.on { color: var(--red); border-color: rgba(255,84,104,.4); }
-  .act.off { color: var(--green); border-color: rgba(46,230,166,.4); }
-  .act:hover { background: var(--panel-hi); }
-  .act:disabled { opacity:.4; cursor:not-allowed; }
+  .card-head h2 { margin: 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--txt-dim); }
 
-  /* ============ Logs ============ */
-  .logs-wrap { margin-top: 14px; }
-  .logs-tools { display:flex; gap:10px; padding: 12px 14px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .input, select {
-    background: var(--panel-2); border:1px solid var(--line-2); color: var(--txt); border-radius:9px;
-    padding: 9px 12px; font-size:13px; font-family:var(--sans); outline:none;
+  .btn {
+    background: var(--panel-2); color: var(--txt); border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 6px 11px; font-size: 12px; font-family: var(--mono);
+    cursor: pointer;
   }
-  .input:focus, select:focus { border-color: var(--accent); }
-  .input { flex:1; min-width: 160px; }
-  .log-list { max-height: 360px; overflow-y:auto; padding: 8px; display:flex; flex-direction:column; gap:7px; }
-  .log {
-    display:flex; gap:12px; align-items:flex-start; padding: 11px 13px; border-radius: 10px;
-    border:1px solid var(--line); border-left-width:3px; background: var(--panel-2);
+  .btn:hover { border-color: var(--accent); }
+  .btn.warn { border-color: rgba(245,158,11,0.5); color: var(--amber); }
+  .btn.crit { border-color: rgba(239,68,68,0.5); color: var(--red); }
+
+  .alert-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+  .alert-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.02); font-size: 12.5px;
   }
-  .log.info{ border-left-color: var(--info);} .log.warn{ border-left-color: var(--warn); background: rgba(255,176,32,.05);}
-  .log.critical{ border-left-color: var(--crit); background: rgba(255,84,104,.06);}
-  .log .lv { font-size:10px; font-weight:800; letter-spacing:.6px; padding:3px 7px; border-radius:6px; font-family:var(--mono); flex:0 0 auto; }
-  .lv.info{ background: var(--cyan-soft); color:var(--info);} .lv.warn{ background: rgba(255,176,32,.16); color:var(--warn);} .lv.critical{ background: rgba(255,84,104,.16); color:var(--crit);}
-  .log .msg { font-size:13px; } .log .ts { font-family:var(--mono); font-size:11px; color:var(--txt-faint); margin-top:3px; }
+  .alert-row.crit { border-color: rgba(239,68,68,0.45); }
+  .alert-row.warn { border-color: rgba(245,158,11,0.45); }
 
-  /* ============ Status bar ============ */
-  .statusbar {
-    margin-top: 18px; padding: 12px 16px; border-radius: var(--radius); border:1px solid var(--line);
-    background: var(--panel); display:flex; gap:24px; flex-wrap:wrap; align-items:center;
-    font-family: var(--mono); font-size:12px; color: var(--txt-dim);
+  .soc-bar {
+    height: 7px; border-radius: 999px; background: rgba(255,255,255,0.08);
+    overflow: hidden; margin-top: 8px;
   }
-  .statusbar b { color: var(--accent); }
-  .sig { margin-left:auto; color: var(--txt-faint); }
+  .soc-fill { height: 100%; background: var(--green); width: 0%; transition: width .25s; }
 
-  /* ============ Connection popover ============ */
-  .pop { position: fixed; inset: 0; background: rgba(0,0,0,.5); display:none; place-items:center; z-index:50; backdrop-filter: blur(3px); }
-  .pop.open { display:grid; }
-  .pop .box { width: min(520px, 92vw); background: var(--panel); border:1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); }
-  .pop .box .hd { padding:16px 18px; border-bottom:1px solid var(--line); font-weight:650; }
-  .pop .box .bd { padding:18px; display:flex; flex-direction:column; gap:12px; }
-  .pop label { font-size:12px; color:var(--txt-dim); }
-  .pop .row { display:flex; gap:10px; }
-  .btn-primary { background: var(--accent); color:#1a0d00; border:0; padding:10px 16px; border-radius:9px; font-weight:700; cursor:pointer; }
-  .btn-ghost { background: var(--panel-2); color:var(--txt); border:1px solid var(--line-2); padding:10px 16px; border-radius:9px; cursor:pointer; }
-  .hint { font-size:11px; color:var(--txt-faint); font-family:var(--mono); word-break:break-all; }
+  .fleet-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 8px; max-height: 260px; overflow-y: auto;
+  }
+  .miner-tile {
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+    background: rgba(255,255,255,0.02); font-family: var(--mono); font-size: 11.5px;
+    cursor: pointer;
+  }
+  .miner-tile:hover { border-color: var(--accent); }
+  .miner-tile.ON { border-color: rgba(34,197,94,0.45); }
+  .miner-tile.BOOTING { border-color: rgba(245,158,11,0.45); }
+  .miner-tile.ERROR { border-color: rgba(239,68,68,0.5); opacity: 0.75; }
 
-  /* ============ Toasts ============ */
-  #toasts { position: fixed; right: 18px; bottom: 18px; display:flex; flex-direction:column; gap:10px; z-index:60; }
-  .toast { background: var(--panel-hi); border:1px solid var(--line-2); border-left:3px solid var(--accent); padding:12px 16px; border-radius:10px;
-           box-shadow: var(--shadow); font-size:13px; animation: slideIn .25s; max-width: 320px; }
-  .toast.err { border-left-color: var(--red); } .toast.ok { border-left-color: var(--green); }
-  @keyframes slideIn { from{ transform: translateX(20px); opacity:0 } }
-  .section-gap { height:14px; }
+  .feed { max-height: 240px; overflow-y: auto; font-family: var(--mono); font-size: 12px; }
+  .feed-row { padding: 5px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab.active { border-color: var(--accent); color: var(--accent); }
 
-  /* ===== View tabs ===== */
-  .tabs { display:flex; gap:6px; margin:0 0 16px; border-bottom:1px solid var(--line); }
-  .tab { background:none; border:0; border-bottom:2px solid transparent; color:var(--txt-dim); padding:12px 18px; font-size:14px; font-weight:600; cursor:pointer; font-family:var(--sans); }
-  .tab:hover { color:var(--txt); }
-  .tab.on { color:var(--accent); border-bottom-color:var(--accent); }
-
-  /* ===== ROI head ===== */
-  .roi-head { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:14px; flex-wrap:wrap; }
-  .roi-title { font-size:20px; margin:0; font-weight:700; }
-  .roi-sub { font-size:12px; color:var(--txt-dim); margin-top:4px; max-width:720px; }
-  .roi-region { display:flex; flex-direction:column; gap:4px; }
-  .roi-region label { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--txt-dim); }
-  .roi-region select { background:var(--panel-2); border:1px solid var(--line-2); color:var(--txt); border-radius:9px; padding:9px 12px; font-size:13px; font-family:var(--sans); min-width:210px; }
-
-  /* ===== HERO with/without (the money shot) ===== */
-  .roi-hero { display:grid; grid-template-columns:1fr auto 1fr 1.25fr; align-items:center; gap:20px; padding:22px 24px; margin-bottom:14px; }
-  @media(max-width:1080px){ .roi-hero { grid-template-columns:1fr; } .hero-vs{ display:none; } }
-  .hero-side { text-align:center; }
-  .hero-side .hl { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--txt-dim); }
-  .hero-side .hv { font-family:var(--mono); font-size:34px; font-weight:700; margin-top:6px; }
-  .hero-side .hv.accent { color:var(--green); }
-  .hero-side .hs { font-size:11px; color:var(--txt-faint); margin-top:2px; }
-  .hero-vs .arrow { font-size:30px; color:var(--accent); }
-  .hero-uplift { background:linear-gradient(135deg,var(--accent-soft),rgba(46,230,166,.07)); border:1px solid rgba(255,122,26,.45); border-radius:12px; padding:14px 18px; text-align:center; }
-  .hero-uplift .ul-big { font-family:var(--mono); font-size:25px; font-weight:800; color:var(--accent); }
-  .hero-uplift .ul-pct { font-family:var(--mono); font-size:16px; color:var(--green); font-weight:700; }
-  .hero-uplift .ul-lbl { font-size:10px; color:var(--txt-dim); text-transform:uppercase; letter-spacing:.8px; margin-top:3px; }
-  .hero-uplift .ul-floor { font-size:11px; color:var(--txt-dim); margin-top:8px; }
-  .hero-uplift .ul-floor b { color:var(--green); }
-  .hero-uplift .ul-floor .ul-sub { color:var(--txt-faint); }
-  .hero-uplift .ul-fee { font-size:11px; color:var(--txt-faint); margin-top:8px; border-top:1px solid var(--line); padding-top:8px; }
-  .hero-uplift .ul-fee b { color:var(--txt); }
-
-  /* ===== secondary metrics ===== */
-  .roi-metrics { display:grid; grid-template-columns:repeat(6,1fr); gap:12px; margin-bottom:14px; }
-  @media(max-width:1080px){ .roi-metrics { grid-template-columns:repeat(3,1fr); } }
-  @media(max-width:680px){ .roi-metrics { grid-template-columns:repeat(2,1fr); } }
-  .mm { padding:14px 16px; } .mm .ml { font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--txt-dim); }
-  .mm .mv { font-family:var(--mono); font-size:22px; font-weight:650; margin-top:6px; } .mm .mv .bad { color:var(--red); }
-
-  /* ===== revenue split ===== */
-  .rsplit { padding:16px 18px; }
-  .rsplit .bar { display:flex; height:32px; border-radius:9px; overflow:hidden; border:1px solid var(--line-2); }
-  .rsplit .ai { background:linear-gradient(90deg,#1f7fb8,var(--cyan)); } .rsplit .btc { background:linear-gradient(90deg,#b8550f,var(--accent)); }
-  .rsplit .sl { display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#06121a; font-family:var(--mono); min-width:0; }
-  .rsplit .leg { display:flex; gap:18px; margin-top:10px; font-size:12px; color:var(--txt-dim); flex-wrap:wrap; align-items:center; }
-  .rsplit .leg i { width:12px; height:12px; border-radius:3px; display:inline-block; vertical-align:middle; margin-right:6px; }
-  .rsplit .build { margin-left:auto; font-family:var(--mono); font-size:12px; color:var(--txt-dim); }
-
-  /* ===== inputs (grouped sliders) ===== */
-  .roi-cols { display:grid; grid-template-columns:1fr 1fr; gap:2px 30px; padding:10px 18px 16px; }
-  @media(max-width:880px){ .roi-cols { grid-template-columns:1fr; } }
-  .roi-grp-h { grid-column:1/-1; font-size:11px; text-transform:uppercase; letter-spacing:1.3px; color:var(--accent); font-weight:700; margin-top:12px; padding-top:8px; border-top:1px solid var(--line); }
-  .rs { padding:7px 0; }
-  .rs-top { display:flex; justify-content:space-between; align-items:baseline; }
-  .rs-lbl { font-size:13px; font-weight:600; } .rs-val { font-family:var(--mono); font-size:13px; color:var(--cyan); }
-  .rs-i { color:var(--txt-faint); cursor:help; font-size:11px; }
-  .rs input[type=range] { width:100%; margin:6px 0 0; accent-color:var(--accent); height:4px; }
-  .rs.dim { opacity:.35; }
-  .fee-toggle { display:flex; align-items:center; gap:10px; padding:12px 18px; border-top:1px solid var(--line); font-size:13px; color:var(--txt-dim); }
-  .seg { display:inline-flex; border:1px solid var(--line-2); border-radius:8px; overflow:hidden; }
-  .seg button { background:var(--panel-2); color:var(--txt-dim); border:0; padding:7px 12px; font-size:12px; cursor:pointer; font-family:var(--sans); }
-  .seg button.on { background:var(--accent); color:#1a0d00; font-weight:700; }
-
-  .roi-assume { margin-bottom:14px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:12px 18px; }
-  .roi-assume summary { cursor:pointer; font-weight:650; font-size:13px; color:var(--txt-dim); }
-  .roi-assume summary:hover { color:var(--txt); }
-  .roi-assume .alist { margin-top:10px; display:grid; grid-template-columns:1fr 1fr; gap:5px 24px; font-size:11px; color:var(--txt-faint); font-family:var(--mono); }
-  @media(max-width:880px){ .roi-assume .alist { grid-template-columns:1fr; } }
-  .roi-assume .alist b { color:var(--txt-dim); }
-  .roi-disclaimer { font-size:11px; color:var(--txt-faint); margin-top:6px; font-style:italic; }
-  .roi-actions { display:flex; gap:8px; margin-top:8px; }
-  .roi-seednote { font-size:11px; color:var(--green); font-family:var(--mono); margin-top:6px; min-height:14px; }
-
-  /* ===== Print: one tidy page for a leave-behind ===== */
-  @media print {
-    @page { margin: 12mm; }
-    html {
-      --bg:#fff; --panel:#fff; --panel-2:#fff; --panel-hi:#f4f4f4;
-      --line:#ccc; --line-2:#bbb; --txt:#000; --txt-dim:#333; --txt-faint:#666;
-      --accent:#c2560a; --cyan:#0d6ea8; --green:#0a7a4f;
-    }
-    body { background:#fff !important; }
-    .wrap { padding:0; max-width:none; }
-    /* hide everything that isn't the ROI leave-behind */
-    .tabs, #viewOps, .statusbar, .pop, #toasts, #connPill, #themeBtn,
-    .stat-strip, .roi-actions, #roiInputsCard, .fee-toggle,
-    .roi-region label, .roi-region select { display:none !important; }
-    #viewRoi { display:block !important; }
-    .sim-badge { display:inline-flex !important; }   /* keep it honest on paper */
-    .card, .roi-hero, .roi-assume, .mm { box-shadow:none !important; border:1px solid #ccc !important; break-inside:avoid; }
-    .roi-assume[open] .alist, .roi-assume .alist { display:grid !important; }
-    .roi-assume summary { list-style:none; }
-    a[href]:after { content:""; }   /* no URL clutter */
+  .controls-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  input.inp {
+    background: var(--bg); color: var(--txt); border: 1px solid var(--line-2);
+    border-radius: 8px; padding: 6px 9px; font-family: var(--mono); font-size: 12px; width: 120px;
   }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="banner" id="provenance-banner">
+    <span>
+      <strong id="banner-mode">SIMULATION MODE</strong> &middot;
+      <strong>synthetic model, indicative parameters</strong> —
+      Mithra is supervisory only (1 s+ loop); fast protection belongs to hardware
+      (genset controllers, 81U relay, grid-forming BESS).
+    </span>
+    <span class="badge b-info" id="policy-badge">policy: legacy</span>
+  </div>
 
-  <!-- Top bar -->
   <div class="topbar">
     <div class="brand">
-      <div class="mark">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2c1 4-2 5-2 8a4 4 0 0 0 8 0c0-2-1-3-1-3 2 1 3 3 3 6a8 8 0 1 1-15.5-2.8C6 6 10 6 12 2z" fill="#1a0d00"/>
-        </svg>
-      </div>
+      <div class="mark">M</div>
       <div>
-        <h1>GATEKEEPER <span style="color:var(--accent)">AI</span></h1>
-        <div class="sub">Flare-Gas Mining Control</div>
+        <h1>Mithra — AI-Tier Host View</h1>
+        <div class="sub">Firm AI Band &middot; Interruptible Miner Reserve &middot; Islanded Gas Bus</div>
       </div>
     </div>
-    <span class="sim-badge" title="This is a labeled simulation — no live hardware"><span class="pdot"></span> SIMULATION</span>
     <div class="spacer"></div>
-    <div class="stat-strip" id="statStrip">
-      <span><span class="dot dead" id="connDot"></span> <b id="connText">Connecting…</b></span>
-      <span>Uptime <b id="uptime">—</b></span>
-      <span id="clock">—</span>
-    </div>
-    <button class="pill" id="connPill" title="Backend connection">⛭ <span id="connUrl">same-origin</span></button>
-    <button class="icon-btn" id="themeBtn" title="Toggle theme">◐</button>
+    <span class="pill"><span class="dot" id="ws-dot"></span><span id="ws-status">Connecting…</span></span>
+    <input class="inp" id="api-token" type="password" placeholder="API Token (opt)" title="Optional Bearer token" />
+    <a class="pill" id="export-csv" href="/api/history/export.csv" target="_blank">Export CSV</a>
+    <button class="pill" id="theme-btn" type="button">Theme</button>
   </div>
 
-  <!-- View tabs -->
-  <div class="tabs">
-    <button class="tab on" data-view="ops">⚡ Live Operations</button>
-    <button class="tab" data-view="roi">📊 Per-Site ROI</button>
-  </div>
-
-  <div id="viewOps">
-  <!-- Failsafe banner (shown when the generator faults) -->
-  <div class="failsafe-banner" id="failsafeBanner">
-    <span class="big">⚠</span>
-    <span>GENERATOR FAULT — GAS AUTO-DIVERTS TO FLARE · all miners safely stopped (failsafe engaged)</span>
-  </div>
-
-  <!-- KPIs -->
+  <!-- Primary AI-Tier Host KPIs -->
   <div class="kpis">
-    <div class="card kpi k1"><div class="accent-bar"></div><div class="lbl">Available Power</div><div class="val" id="kAvail">—<span class="u">kW</span></div></div>
-    <div class="card kpi k2"><div class="accent-bar"></div><div class="lbl">Current Load</div><div class="val" id="kLoad">—<span class="u">kW</span></div></div>
-    <div class="card kpi k3"><div class="accent-bar"></div><div class="lbl">Active Miners</div><div class="val" id="kActive">—</div></div>
-    <div class="card kpi k4"><div class="accent-bar"></div><div class="lbl">Latest PLC</div><div class="val" id="kPlc">—<span class="u">kW</span></div></div>
-  </div>
-
-  <!-- Main grid -->
-  <div class="grid">
-    <div style="display:flex; flex-direction:column; gap:14px;">
-      <!-- Chart -->
-      <div class="card">
-        <div class="panel-h">
-          <h2>Power vs Load</h2><span class="desc">live 60s window</span>
-          <div class="right"><span class="badge-live"><span class="dot live"></span> streaming</span></div>
-        </div>
-        <div class="chart-body">
-          <canvas id="chart"></canvas>
-          <div class="legend">
-            <span><i style="background:var(--cyan)"></i>Available kW</span>
-            <span><i style="background:var(--accent)"></i>Mining Load kW</span>
-          </div>
-        </div>
+    <div class="card kpi">
+      <div class="lbl">Firm AI Band (Priority Reserve)</div>
+      <div class="val"><span id="kpi-prio">--</span><span class="u">kW</span></div>
+      <div class="meta">
+        Basis: <span id="kpi-prio-basis">static</span> &middot;
+        Bus: <span id="kpi-hz">--</span> Hz <span class="badge b-ok" id="kpi-hz-badge">N/A</span>
       </div>
-
-      <!-- Miners -->
-      <div class="card">
-        <div class="panel-h"><h2>Mining Fleet</h2><span class="desc">real-time status &amp; control</span></div>
-        <div class="table-scroll">
-        <table>
-          <thead><tr>
-            <th>Priority</th><th>IP Address</th><th>Status</th><th>Power</th><th>Hashrate</th><th>Last Seen</th><th style="text-align:right">Action</th>
-          </tr></thead>
-          <tbody id="minerRows"><tr><td colspan="7" style="color:var(--txt-faint); padding:24px 16px;">Loading fleet…</td></tr></tbody>
-        </table>
-        </div>
-      </div>
+      <div class="meta">GPU Pre-Cap: <span id="kpi-precap">Default (unthrottled)</span></div>
     </div>
 
-    <!-- Right column -->
-    <div style="display:flex; flex-direction:column; gap:14px;">
-      <div class="card">
-        <div class="panel-h"><h2>Scenario Controls</h2><span class="desc">test response</span></div>
-        <div class="scn">
-          <button class="demo-btn" id="btnDemo"><span class="em">▶</span><span><div>Run Investor Demo</div><div class="d">~80s scripted story — sit back &amp; narrate</div></span></button>
-          <button class="demo-btn fs-btn" id="btnFailsafe"><span class="em">🛡</span><span><div>Failsafe Test</div><div class="d">generator fault → gas to flare → recover</div></span></button>
-          <div style="height:4px"></div>
-          <button class="scn-btn scn-up" id="scnRamp"><span class="em">↗</span><span><div class="t">Ramp Up</div><div class="d">+0.5 kW/sec gradual increase</div></span></button>
-          <button class="scn-btn scn-down" id="scnDrop"><span class="em">↘</span><span><div class="t">Sudden Drop</div><div class="d">instant −20% available power</div></span></button>
-          <button class="scn-btn scn-down" id="scnUnderfreq"><span class="em">〜</span><span><div class="t">Under-frequency</div><div class="d">engine sags to 48.7 Hz for 25s — governor sheds on Hz, not kW</div></span></button>
-          <button class="scn-btn scn-noisy" id="scnNoisy"><span class="em">⚡</span><span><div class="t">Noisy Gas <span id="noisyState" style="color:var(--txt-faint)">OFF</span></div><div class="d">±3% fluctuation each tick</div></span></button>
-          <div class="scn-note">Watch the chart respond — the controller rebalances the fleet automatically within the hysteresis dead-band.</div>
-        </div>
+    <div class="card kpi k-miner">
+      <div class="lbl">Interruptible Miner Reserve</div>
+      <div class="val"><span id="kpi-miners">--</span><span class="u">kW</span></div>
+      <div class="meta">
+        Active: <span id="kpi-active-miners">0</span> &middot;
+        Target: <span id="kpi-target">--</span> kW
       </div>
+      <div class="meta">Release Latency: <span id="kpi-latency">no samples yet</span></div>
+    </div>
 
-      <div class="card logs-wrap" style="margin-top:0; flex:1; display:flex; flex-direction:column;">
-        <div class="panel-h"><h2>Live Events</h2><div class="right"><span class="badge-live"><span class="dot live"></span> live</span></div></div>
-        <div class="logs-tools">
-          <input class="input" id="logSearch" placeholder="Search events…" />
-          <select id="logLevel">
-            <option value="">All Levels</option><option value="INFO">Info</option><option value="WARN">Warn</option><option value="CRITICAL">Critical</option>
-          </select>
-        </div>
-        <div class="log-list" id="logList"></div>
+    <div class="card kpi k-bess">
+      <div class="lbl">Grid-Forming Battery (BESS)</div>
+      <div class="val"><span id="kpi-bess">--</span><span class="u">kW</span></div>
+      <div class="meta">SOC: <span id="kpi-soc">--</span>% &middot; (+ discharge / - charge)</div>
+      <div class="soc-bar"><div class="soc-fill" id="kpi-soc-fill"></div></div>
+    </div>
+
+    <div class="card kpi k-relay">
+      <div class="lbl">81U Relay &amp; 52-M Interlock</div>
+      <div class="val"><span id="kpi-52m">N/A</span></div>
+      <div class="meta">
+        81U Trip: <span id="kpi-81u">--</span> &middot;
+        Reclose: <span id="kpi-reclose">--</span>
       </div>
+      <div class="meta" id="kpi-reclose-reason">Read-only protection monitor</div>
     </div>
   </div>
-  </div><!-- /viewOps -->
 
-  <!-- ===== Per-Site ROI calculator ===== -->
-  <div id="viewRoi" style="display:none;">
-    <div class="roi-head">
-      <div>
-        <h2 class="roi-title">Per-Site ROI — Dual-Workload Arbitrage</h2>
-        <div class="roi-sub">Stranded/flare gas powers a generator running BOTH interruptible Bitcoin ASICs and firmed AI/HPC GPUs. Every number is computed live by the backend economics engine — defaults &amp; citations come from the June-2026 techno-economic report.</div>
-        <div class="roi-disclaimer">Illustrative model — defaults sourced and editable; not investment advice.</div>
-      </div>
-      <div class="roi-region">
-        <label>Region preset</label>
-        <select id="roiPreset"><option value="">Custom</option></select>
-        <div class="roi-actions">
-          <button class="pill" id="roiLive" title="Seed the gas-flow slider from the live PLC reading">⚡ Use live gas flow</button>
-          <button class="pill" id="roiPrint" title="Print or save the panel as a one-page PDF">🖨 Print</button>
-        </div>
-        <div class="roi-seednote" id="roiSeedNote"></div>
-      </div>
-    </div>
-
-    <!-- HERO: with vs without (the money shot) -->
-    <div class="card roi-hero">
-      <div class="hero-side"><div class="hl">Bitcoin-only (today)</div><div class="hv" id="rhWithout">—</div><div class="hs">net $/day</div></div>
-      <div class="hero-vs"><div class="arrow">→</div></div>
-      <div class="hero-side"><div class="hl">With Mithra · AI + BTC</div><div class="hv accent" id="rhWith">—</div><div class="hs">net $/day</div></div>
-      <div class="hero-uplift">
-        <div class="ul-big" id="rhUpDelta">—</div>
-        <div class="ul-pct" id="rhUpPct">—</div>
-        <div class="ul-lbl">uplift the software unlocks</div>
-        <div class="ul-floor">Curtailment-only floor (no AI): <b id="rhFloorPct">—</b> · <b id="rhFloorDay">—</b>/day <span class="ul-sub">Luxor-benchmarked 8-14%</span></div>
-        <div class="ul-fee">software fee <b id="rhFeeDay">—</b>/day · <b id="rhFeeYr">—</b>/yr</div>
-      </div>
-    </div>
-
-    <!-- secondary metrics -->
-    <div class="roi-metrics">
-      <div class="card mm"><div class="ml">Payback</div><div class="mv" id="rmPayback">—</div></div>
-      <div class="card mm"><div class="ml">Project IRR</div><div class="mv" id="rmIrr">—</div></div>
-      <div class="card mm"><div class="ml">NPV</div><div class="mv" id="rmNpv">—</div></div>
-      <div class="card mm"><div class="ml">Annual net</div><div class="mv" id="rmAnnual">—</div></div>
-      <div class="card mm"><div class="ml">Site capex</div><div class="mv" id="rmCapex">—</div></div>
-      <div class="card mm"><div class="ml">CO₂e avoided/yr</div><div class="mv" id="rmCo2">—</div></div>
-    </div>
-
-    <!-- revenue split -->
+  <!-- Time-Series Chart + Alerts -->
+  <div class="grid-main">
     <div class="card">
-      <div class="panel-h"><h2>Daily revenue split</h2><span class="desc">AI is the prize; Bitcoin is the interruptible floor</span></div>
-      <div class="rsplit">
-        <div class="bar" id="rSplitBar"></div>
-        <div class="leg">
-          <span><i style="background:var(--cyan)"></i>AI compute <b id="rLegAi" style="color:var(--txt)"></b></span>
-          <span><i style="background:var(--accent)"></i>Bitcoin <b id="rLegBtc" style="color:var(--txt)"></b></span>
-          <span class="build" id="rBuild"></span>
-        </div>
+      <div class="card-head">
+        <h2>Bus Power &amp; Reserve Time-Series (SQLite Historian)</h2>
+        <span class="badge b-info" id="chart-meta">0 samples</span>
+      </div>
+      <svg id="bus-chart" viewBox="0 0 760 220" width="100%" height="220"
+           style="background:rgba(0,0,0,0.22);border-radius:8px;display:block;"></svg>
+      <div class="meta" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;color:var(--txt-dim);">
+        <span style="color:#38bdf8;">&#9644; Generator kW</span> &nbsp;
+        <span style="color:#f59e0b;">&#9644; Interruptible Miners kW</span> &nbsp;
+        <span style="color:#22c55e;">&#9644; Firm AI Priority kW</span> &nbsp;
+        <span style="color:#a78bfa;">&#9644; Target kW</span>
       </div>
     </div>
 
-    <div class="section-gap"></div>
-
-    <!-- inputs -->
-    <div class="card" id="roiInputsCard">
-      <div class="panel-h"><h2>Inputs</h2><span class="desc">drag — recomputes on the server (debounced)</span></div>
-      <div class="roi-cols" id="roiSliders">Loading defaults…</div>
-      <div class="fee-toggle">
-        <span>Software fee basis:</span>
-        <div class="seg" id="roiFeeSeg">
-          <button data-m="per_mw_month" class="on">$/MW-month</button>
-          <button data-m="revenue_share">% revenue share</button>
-        </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Active Alerts</h2>
+        <span class="badge b-ok" id="alert-count">0 active</span>
+      </div>
+      <div class="alert-list" id="alert-list">
+        <div style="color:var(--txt-dim);font-size:12.5px;">No active alerts.</div>
       </div>
     </div>
-
-    <div class="section-gap"></div>
-
-    <!-- assumptions -->
-    <details class="roi-assume">
-      <summary>Assumptions &amp; sources — every default, with its citation</summary>
-      <div class="alist" id="roiAssume"></div>
-    </details>
   </div>
 
-  <!-- Status bar -->
-  <div class="statusbar">
-    <span>Mode <b id="sbMode">—</b></span>
-    <span>Buffer <b id="sbBuffer">—</b></span>
-    <span>Hysteresis <b id="sbHyst">—</b></span>
-    <span>Loop <b id="sbLoop">—</b></span>
-    <span>Bus <b id="sbHz">—</b></span>
-    <span>Fleet <b id="sbFleet">—</b></span>
+  <!-- Fleet Grid + Supervisory Controls + Events/Audit -->
+  <div class="grid-main">
+    <div class="card">
+      <div class="card-head">
+        <h2>Interruptible Miner Fleet</h2>
+        <span style="font-size:11.5px;color:var(--txt-dim);font-family:var(--mono);">Click unit to toggle</span>
+      </div>
+      <div class="fleet-grid" id="fleet-grid"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Supervisory &amp; Sim Bench Controls</h2>
+      </div>
+      <div style="font-size:12px;color:var(--txt-dim);">
+        GPU Pre-Cap (applied before known job steps, never as protection):
+      </div>
+      <div class="controls-row">
+        <input class="inp" id="precap-w" type="number" placeholder="Watts / GPU" value="250" />
+        <button class="btn" id="btn-precap" type="button">Apply GPU Pre-Cap</button>
+      </div>
+      <div style="font-size:12px;color:var(--txt-dim);margin-top:14px;">
+        Simulation Disturbances (SIMULATION mode only):
+      </div>
+      <div class="controls-row">
+        <button class="btn warn" data-sim="/api/sim/drop?pct=20" type="button">Gas Drop -20%</button>
+        <button class="btn warn" data-sim="/api/sim/underfreq" type="button">Under-Freq Sag</button>
+        <button class="btn" data-sim="/api/sim/ramp" type="button">Ramp Up</button>
+        <button class="btn crit" data-sim="/api/demo/failsafe" type="button">Failsafe Test</button>
+      </div>
+      <div id="ctrl-feedback" style="margin-top:8px;font-family:var(--mono);font-size:11.5px;color:var(--txt-dim);"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>Events &amp; Control Audit Log</h2>
+      <div class="tabs">
+        <button class="btn tab active" id="tab-logs" type="button">Activity Logs</button>
+        <button class="btn tab" id="tab-audit" type="button">Control Audit</button>
+      </div>
+    </div>
+    <div class="feed" id="event-feed"></div>
   </div>
 </div>
-
-<!-- Connection popover -->
-<div class="pop" id="pop">
-  <div class="box">
-    <div class="hd">Backend Connection</div>
-    <div class="bd">
-      <div>
-        <label>API base URL (leave blank to use this page's origin)</label>
-        <div class="row" style="margin-top:6px">
-          <input class="input" id="apiInput" placeholder="https://your-service.onrender.com" />
-        </div>
-      </div>
-      <div class="hint">WebSocket (auto-derived): <span id="wsPreview"></span></div>
-      <div class="row" style="justify-content:flex-end; margin-top:6px">
-        <button class="btn-ghost" id="popCancel">Cancel</button>
-        <button class="btn-primary" id="popSave">Save &amp; reconnect</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div id="toasts"></div>
 
 <script>
 (() => {
-  "use strict";
+  const $ = id => document.getElementById(id);
+  let activeTab = "logs";
+  let token = sessionStorage.getItem("mithra_token") || "";
+  $("api-token").value = token;
 
-  /* ---------------- connection config ---------------- */
-  const LS_API = "gk_api_base";
-  const apiBase = () => (localStorage.getItem(LS_API) || "").replace(/\/+$/, "");
-  const httpUrl = (p) => apiBase() + p;
-  const wsUrl = () => {
-    const b = apiBase();
-    if (b) return b.replace(/^http/, "ws") + "/ws";
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    return `${proto}://${location.host}/ws`;
-  };
+  $("api-token").addEventListener("change", () => {
+    token = $("api-token").value.trim();
+    sessionStorage.setItem("mithra_token", token);
+    refreshAll();
+  });
 
-  /* ---------------- helpers ---------------- */
-  const $ = (id) => document.getElementById(id);
-  const num = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? "—" : Number(v).toFixed(d);
-  const avail = (s) => s.availablePowerKw ?? s.availableKw ?? 0;
-  const load = (s) => s.currentLoadKw ?? s.miningLoadKw ?? 0;
-  const loopInt = (s) => s.loopIntervalSec ?? s.loopInterval ?? 0;
+  $("theme-btn").addEventListener("click", () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === "dark" ? "light" : "dark";
+  });
 
-  function relTime(iso) {
-    if (!iso) return "—";
-    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return `${Math.floor(s)}s ago`;
-    if (s < 3600) return `${Math.floor(s/60)}m ago`;
-    if (s < 86400) return `${Math.floor(s/3600)}h ago`;
-    return `${Math.floor(s/86400)}d ago`;
+  function authHeaders(extra = {}) {
+    return token ? { ...extra, Authorization: `Bearer ${token}` } : extra;
   }
-  function toast(msg, kind = "") {
-    const t = document.createElement("div");
-    t.className = "toast " + kind; t.textContent = msg;
-    $("toasts").appendChild(t);
-    setTimeout(() => { t.style.opacity = "0"; t.style.transition = ".4s"; setTimeout(() => t.remove(), 400); }, 3200);
-  }
-  function flash(el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); }
 
-  /* ---------------- KPI + status render ---------------- */
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: authHeaders(opts.headers || {}) });
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return res.json();
+  }
+
+  function hzBadgeClass(status) {
+    if (status === "OK" || status === "N/A") return "badge b-ok";
+    if (status === "HOLD") return "badge b-warn";
+    return "badge b-crit";
+  }
+
   function renderState(s) {
-    const a = $("kAvail"), l = $("kLoad"), ac = $("kActive"), pl = $("kPlc");
-    a.innerHTML = num(avail(s)) + '<span class="u">kW</span>'; flash(a);
-    l.innerHTML = num(load(s)) + '<span class="u">kW</span>'; flash(l);
-    ac.textContent = s.activeMiners ?? "—";
-    pl.innerHTML = num(s.latestPlcKw) + '<span class="u">kW</span>';
-    $("sbMode").textContent = s.mode ?? "—";
-    $("sbBuffer").textContent = num(s.bufferFactor, 2);
-    $("sbHyst").textContent = num(s.hysteresis, 2);
-    $("sbLoop").textContent = loopInt(s) + "s";
-    const hz = s.latestHz, fs = s.frequencyStatus || "N/A";
-    const hzEl = $("sbHz");
-    hzEl.textContent = hz == null ? "n/a" : `${num(hz, 2)} Hz · ${fs}`;
-    hzEl.style.color = fs === "TRIP" || fs === "LOW" ? "var(--red)"
-                     : fs === "HOLD" ? "var(--accent)" : "";
-    $("sbFleet").textContent = s.fleetBackend === "CGMINER" ? "REAL (CGMiner API)" : "SIMULATED";
-    // Failsafe banner: generator fault drives latest PLC output to zero.
-    $("failsafeBanner").classList.toggle("show", (s.latestPlcKw ?? 1) <= 0);
-  }
+    if (!s) return;
+    $("banner-mode").textContent = `${s.mode} MODE`;
+    $("policy-badge").textContent = `policy: ${s.controlPolicy} (${s.loopInterval}s)`;
+    $("kpi-hz").textContent = s.latestHz != null ? Number(s.latestHz).toFixed(2) : "--";
+    const hb = $("kpi-hz-badge");
+    hb.textContent = s.frequencyStatus || "N/A";
+    hb.className = hzBadgeClass(s.frequencyStatus);
 
-  /* ---------------- miners render ---------------- */
-  let busy = new Set();
-  function statusBadge(st) {
-    const map = { ON: "s-on", OFF: "s-off", BOOTING: "s-booting", ERROR: "s-error" };
-    const pd = st === "BOOTING" ? '<span class="pd">●</span>' : "●";
-    return `<span class="sbadge ${map[st]||'s-off'}">${pd} ${st}</span>`;
-  }
-  function renderMiners(miners) {
-    miners.sort((x, y) => x.priority - y.priority);
-    const rows = miners.map((m) => {
-      const isOn = m.status === "ON";
-      const isBusy = busy.has(m.id) || m.status === "BOOTING";
-      const target = isOn ? "OFF" : "ON";
-      const cls = isOn ? "on" : "off";
-      const label = isOn ? "Turn OFF" : "Turn ON";
-      const hr = (m.hashrateMhs ?? null) === null ? "—" : num(m.hashrateMhs, 0);
-      return `<tr>
-        <td><span class="prio">#${m.priority}</span></td>
-        <td class="mono">${m.ip}</td>
-        <td>${statusBadge(m.status)}</td>
-        <td class="mono">${num(m.powerKw)} kW</td>
-        <td class="mono">${hr}${hr==="—"?"":" MH/s"}</td>
-        <td style="color:var(--txt-dim)">${relTime(m.lastSeen)}</td>
-        <td style="text-align:right">
-          <button class="act ${cls}" data-id="${m.id}" data-state="${target}" ${isBusy?"disabled":""}>${isBusy?"Booting…":label}</button>
-        </td>
-      </tr>`;
-    }).join("");
-    $("minerRows").innerHTML = rows;
-    $("minerRows").querySelectorAll("button.act").forEach((b) => b.onclick = onToggle);
-  }
+    $("kpi-miners").textContent = Number(s.miningLoadKw || 0).toFixed(1);
+    $("kpi-active-miners").textContent = s.activeMiners ?? 0;
+    $("kpi-target").textContent = s.targetKw != null ? Number(s.targetKw).toFixed(1) : Number(s.availableKw || 0).toFixed(1);
 
-  async function onToggle(e) {
-    const id = +e.target.dataset.id, state = e.target.dataset.state;
-    busy.add(id); e.target.disabled = true; e.target.textContent = "…";
-    try {
-      const r = await fetch(httpUrl(`/api/miners/${id}/power`), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ state })
-      });
-      if (!r.ok) throw new Error(r.status);
-      toast(`Miner #${id} → ${state}`, "ok");
-      await refreshMiners();
-    } catch (err) {
-      toast(`Failed to toggle miner #${id}`, "err");
-    } finally {
-      setTimeout(() => busy.delete(id), 3500);
+    if (s.bessKw != null) {
+      $("kpi-bess").textContent = Number(s.bessKw).toFixed(1);
+      const soc = s.bessSocPct != null ? Number(s.bessSocPct) : 0;
+      $("kpi-soc").textContent = soc.toFixed(1);
+      $("kpi-soc-fill").style.width = `${Math.max(0, Math.min(100, soc))}%`;
+    } else {
+      $("kpi-bess").textContent = "N/A";
+      $("kpi-soc").textContent = "--";
+      $("kpi-soc-fill").style.width = "0%";
     }
   }
 
-  /* ---------------- scenarios ---------------- */
-  let noisyOn = false;
-  async function scenario(name, enabled = true) {
-    try {
-      const r = await fetch(httpUrl("/api/scenario"), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scenario: name, enabled })
-      });
-      if (!r.ok) throw new Error(r.status);
-      return true;
-    } catch (e) { toast("Scenario request failed", "err"); return false; }
-  }
-  $("scnRamp").onclick = async () => { if (await scenario("ramp_up")) toast("Ramp Up engaged", "ok"); };
-  $("scnDrop").onclick = async () => { if (await scenario("sudden_drop")) toast("Sudden Drop applied", "ok"); };
-  $("scnUnderfreq").onclick = async () => { if (await scenario("underfrequency")) toast("Under-frequency injected — watch the governor shed", "ok"); };
-  $("scnNoisy").onclick = async () => {
-    const next = !noisyOn;
-    if (await scenario("noisy_gas", next)) {
-      noisyOn = next;
-      $("noisyState").textContent = next ? "ON" : "OFF";
-      $("noisyState").style.color = next ? "var(--accent)" : "var(--txt-faint)";
-      $("scnNoisy").classList.toggle("active", next);
-      toast(`Noisy Gas ${next ? "ON" : "OFF"}`, "ok");
+  function renderFleet(miners) {
+    const el = $("fleet-grid");
+    el.innerHTML = "";
+    for (const m of miners) {
+      const div = document.createElement("div");
+      div.className = `miner-tile ${m.status}`;
+      const blk = m.block ? ` [${m.block}]` : "";
+      div.innerHTML = `<strong>#${m.id}${blk}</strong><div>${m.status} &middot; ${Number(m.powerKw).toFixed(1)} kW</div>`;
+      div.onclick = async () => {
+        const next = m.status === "ON" || m.status === "BOOTING" ? "OFF" : "ON";
+        try {
+          await api(`/api/miners/${m.id}/power`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ state: next }),
+          });
+          refreshAll();
+        } catch (err) {
+          $("ctrl-feedback").textContent = `Toggle failed: ${err.message}`;
+        }
+      };
+      el.appendChild(div);
     }
-  };
-
-  /* ---------------- scripted demo ---------------- */
-  $("btnDemo").onclick = async () => {
-    const b = $("btnDemo"); b.disabled = true;
-    try {
-      const j = await (await fetch(httpUrl("/api/demo/run"), { method: "POST" })).json();
-      toast(j.started ? "Investor demo running (~80s) — watch the chart" : "A demo is already running", j.started ? "ok" : "");
-    } catch (e) { toast("Could not start demo", "err"); }
-    setTimeout(() => { b.disabled = false; }, 84000);
-  };
-  $("btnFailsafe").onclick = async () => {
-    try {
-      const j = await (await fetch(httpUrl("/api/demo/failsafe"), { method: "POST" })).json();
-      toast(j.started ? "Failsafe test — gas diverting to flare" : "A demo is already running", j.started ? "err" : "");
-    } catch (e) { toast("Could not trigger failsafe", "err"); }
-  };
-
-  /* ---------------- logs ---------------- */
-  let allLogs = [];
-  function renderLogs() {
-    const q = $("logSearch").value.toLowerCase();
-    const lv = $("logLevel").value;
-    const filtered = allLogs.filter((e) =>
-      (!lv || e.level === lv) &&
-      (!q || e.message.toLowerCase().includes(q) || e.level.toLowerCase().includes(q))
-    );
-    $("logList").innerHTML = filtered.slice(0, 100).map((e) => {
-      const k = e.level.toLowerCase();
-      const ts = new Date(e.timestamp).toLocaleTimeString();
-      return `<div class="log ${k}"><span class="lv ${k}">${e.level}</span>
-        <div><div class="msg">${escapeHtml(e.message)}</div><div class="ts">${ts}</div></div></div>`;
-    }).join("") || `<div style="color:var(--txt-faint);padding:18px;text-align:center">No matching events</div>`;
-  }
-  function escapeHtml(s){ return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-  $("logSearch").oninput = renderLogs; $("logLevel").onchange = renderLogs;
-
-  async function refreshLogs() {
-    try {
-      const r = await fetch(httpUrl("/api/logs?limit=100"));
-      if (!r.ok) return;
-      allLogs = (await r.json()).items || [];
-      renderLogs();
-    } catch (e) {}
-  }
-  async function refreshMiners() {
-    try {
-      const r = await fetch(httpUrl("/api/miners"));
-      if (!r.ok) return;
-      renderMiners((await r.json()).miners || []);
-    } catch (e) {}
   }
 
-  /* ---------------- chart (hand-rolled canvas) ---------------- */
-  const chart = { pts: [], lastTs: null };
-  const cv = $("chart"), ctx = cv.getContext("2d");
-  let hover = null;
-  function pushPoint(s) {
-    chart.pts.push({ t: Date.now(), a: avail(s), l: load(s) });
-    const cutoff = Date.now() - 65000;
-    while (chart.pts.length && chart.pts[0].t < cutoff) chart.pts.shift();
-    drawChart();
-  }
-  function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
-  function drawChart() {
-    const dpr = window.devicePixelRatio || 1;
-    const w = cv.clientWidth, h = cv.clientHeight;
-    cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const padL = 44, padR = 12, padT = 12, padB = 24;
-    const plotW = w - padL - padR, plotH = h - padT - padB;
-    const pts = chart.pts;
-    const cyan = css("--cyan"), acc = css("--accent"), line = css("--line"), dim = css("--txt-faint");
-
-    let maxV = 10;
-    pts.forEach(p => { maxV = Math.max(maxV, p.a, p.l); });
-    maxV = Math.ceil(maxV * 1.15 / 10) * 10;
-    const now = Date.now(), span = 60000;
-    const X = (t) => padL + plotW * (1 - (now - t) / span);
-    const Y = (v) => padT + plotH * (1 - v / maxV);
-
-    // gridlines + y labels
-    ctx.font = "11px " + css("--mono"); ctx.textBaseline = "middle";
-    ctx.strokeStyle = line; ctx.fillStyle = dim; ctx.lineWidth = 1;
-    for (let i = 0; i <= 4; i++) {
-      const v = maxV * i / 4, y = Y(v);
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-      ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), padL - 8, y);
-    }
-    // x time labels
-    ctx.textAlign = "center"; ctx.textBaseline = "top";
-    for (let i = 0; i <= 4; i++) {
-      const t = now - span + (span * i / 4), x = padL + plotW * i / 4;
-      const d = new Date(t);
-      ctx.fillText(d.toLocaleTimeString([], {hour12:false}).slice(0,8), x, h - padB + 6);
-    }
-    if (pts.length < 2) {
-      ctx.fillStyle = dim; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("awaiting live data…", padL + plotW/2, padT + plotH/2);
+  function renderChart(items) {
+    const svg = $("bus-chart");
+    $("chart-meta").textContent = `${items.length} samples`;
+    if (!items.length) {
+      svg.innerHTML = '<text x="20" y="115" fill="#8b99ab" font-family="monospace" font-size="12">Waiting for telemetry samples…</text>';
       return;
     }
-    // series drawer with area
-    const drawSeries = (key, color, fillTop) => {
-      ctx.beginPath();
-      pts.forEach((p, i) => { const x = X(p.t), y = Y(p[key]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-      grad.addColorStop(0, fillTop); grad.addColorStop(1, "transparent");
-      ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke();
-      ctx.lineTo(X(pts[pts.length-1].t), Y(0)); ctx.lineTo(X(pts[0].t), Y(0)); ctx.closePath();
-      ctx.fillStyle = grad; ctx.fill();
+    const W = 760, H = 220, padL = 48, padR = 14, padT = 16, padB = 22;
+    const maxKw = Math.max(
+      120,
+      ...items.map(r => Math.max(r.generatorKw || 0, r.miningLoadKw || 0, r.priorityKw || 0, r.targetKw || 0))
+    ) * 1.1;
+    const sx = i => padL + (i / Math.max(1, items.length - 1)) * (W - padL - padR);
+    const sy = v => padT + (1 - Math.max(0, v) / maxKw) * (H - padT - padB);
+    const lineFor = (fn, color) => {
+      const pts = items.map((r, i) => {
+        const v = fn(r);
+        return v == null ? null : `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`;
+      }).filter(Boolean);
+      return pts.length ? `<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts.join(" ")}"/>` : "";
     };
-    drawSeries("a", cyan, "rgba(52,195,255,0.22)");
-    drawSeries("l", acc, "rgba(255,122,26,0.20)");
+    const grid = [0, 0.25, 0.5, 0.75, 1].map(f => {
+      const y = sy(maxKw * f);
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.07)"/>` +
+             `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" fill="#8b99ab" text-anchor="end" font-family="monospace" font-size="9">${(maxKw * f).toFixed(0)}</text>`;
+    }).join("");
+    svg.innerHTML = grid +
+      lineFor(r => r.generatorKw, "#38bdf8") +
+      lineFor(r => r.miningLoadKw, "#f59e0b") +
+      lineFor(r => r.priorityKw, "#22c55e") +
+      lineFor(r => r.targetKw, "#a78bfa");
+  }
 
-    // hover crosshair + tooltip
-    if (hover !== null) {
-      let nearest = pts[0], best = 1e9;
-      pts.forEach(p => { const d = Math.abs(X(p.t) - hover); if (d < best){ best = d; nearest = p; } });
-      const x = X(nearest.t);
-      ctx.strokeStyle = css("--line-2"); ctx.setLineDash([4,4]);
-      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT+plotH); ctx.stroke(); ctx.setLineDash([]);
-      [["a",cyan],["l",acc]].forEach(([k,c]) => {
-        ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, Y(nearest[k]), 3.5, 0, 7); ctx.fill();
-      });
-      const tip = `${new Date(nearest.t).toLocaleTimeString([], {hour12:false})}   A ${nearest.a.toFixed(1)}  L ${nearest.l.toFixed(1)}`;
-      ctx.font = "11px " + css("--mono"); const tw = ctx.measureText(tip).width + 16;
-      let tx = Math.min(Math.max(x - tw/2, padL), w - padR - tw);
-      ctx.fillStyle = css("--panel-hi"); ctx.strokeStyle = css("--line-2");
-      roundRect(tx, padT, tw, 22, 6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = css("--txt"); ctx.textAlign = "left"; ctx.textBaseline = "middle";
-      ctx.fillText(tip, tx + 8, padT + 11);
+  function renderAlerts(data) {
+    const el = $("alert-list");
+    const cnt = data.activeCount || 0;
+    const badge = $("alert-count");
+    badge.textContent = `${cnt} active`;
+    badge.className = cnt > 0 ? "badge b-crit" : "badge b-ok";
+    if (!data.items.length) {
+      el.innerHTML = '<div style="color:var(--txt-dim);font-size:12.5px;">No alerts recorded.</div>';
+      return;
+    }
+    el.innerHTML = "";
+    for (const a of data.items.slice(0, 12)) {
+      const row = document.createElement("div");
+      row.className = `alert-row ${a.severity === "CRITICAL" ? "crit" : a.severity === "WARN" ? "warn" : ""}`;
+      const statusTxt = a.active ? (a.acknowledged ? "ACK" : "ACTIVE") : "RESOLVED";
+      row.innerHTML = `<div><strong>[${a.severity}] ${a.code}</strong> (${statusTxt})<div style="color:var(--txt-dim)">${a.message}</div></div>`;
+      if (a.active && !a.acknowledged) {
+        const b = document.createElement("button");
+        b.className = "btn";
+        b.textContent = "Ack";
+        b.onclick = async () => {
+          try { await api(`/api/alerts/${a.id}/ack`, { method: "POST" }); refreshAlerts(); }
+          catch (err) { $("ctrl-feedback").textContent = `Ack failed: ${err.message}`; }
+        };
+        row.appendChild(b);
+      }
+      el.appendChild(row);
     }
   }
-  function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
-  cv.onmousemove = (e) => { hover = e.offsetX; drawChart(); };
-  cv.onmouseleave = () => { hover = null; drawChart(); };
-  window.addEventListener("resize", drawChart);
 
-  /* ---------------- websocket ---------------- */
-  let ws = null, wsRetry = 0, startTime = Date.now();
-  function setConn(ok) {
-    $("connDot").className = "dot " + (ok ? "live" : "dead");
-    $("connText").textContent = ok ? "System Online" : "Reconnecting…";
+  async function refreshAlerts() {
+    try { renderAlerts(await api("/api/alerts?limit=20")); } catch {}
   }
-  function connect() {
-    try { ws = new WebSocket(wsUrl()); } catch (e) { scheduleReconnect(); return; }
-    ws.onopen = () => { wsRetry = 0; setConn(true); };
-    ws.onclose = () => { setConn(false); scheduleReconnect(); };
-    ws.onerror = () => { try { ws.close(); } catch(e){} };
-    ws.onmessage = (ev) => {
-      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      const type = m.type, data = m.data;
-      if (type === "controller:state") {        // colon-style is canonical; ignore *_update dupes
-        renderState(data);
-        if (m.timestamp !== chart.lastTs) { chart.lastTs = m.timestamp; pushPoint(data); }
-      } else if (type === "miners:update") {
-        renderMiners(data);
-      } else if (type === "plc:reading") {
-        const pl = $("kPlc"); pl.innerHTML = num(data.generatorKw) + '<span class="u">kW</span>';
+
+  async function refreshFeed() {
+    const el = $("event-feed");
+    try {
+      if (activeTab === "logs") {
+        const data = await api("/api/logs?limit=40");
+        el.innerHTML = data.items.map(e =>
+          `<div class="feed-row"><span style="color:var(--txt-dim)">${e.timestamp.slice(11, 19)}</span><strong>[${e.level}]</strong><span>${e.message}</span></div>`
+        ).join("");
+      } else {
+        const data = await api("/api/audit?limit=40");
+        el.innerHTML = data.items.length ? data.items.map(e =>
+          `<div class="feed-row"><span style="color:var(--txt-dim)">${e.timestamp.slice(11, 19)}</span><strong>[${e.outcome}]</strong><span>${e.actor} &rarr; ${e.action} (${e.target}) ${e.detail}</span></div>`
+        ).join("") : '<div style="color:var(--txt-dim)">No control audit entries yet.</div>';
+      }
+    } catch {}
+  }
+
+  async function refreshAll() {
+    try {
+      const [st, cap, gpu, rel, lat, miners, hist] = await Promise.all([
+        api("/api/controller/state"),
+        api("/api/capacity"),
+        api("/api/gpu"),
+        api("/api/relay"),
+        api("/api/miners/latency"),
+        api("/api/miners"),
+        api("/api/history?limit=120"),
+      ]);
+      renderState(st.state);
+      $("kpi-prio").textContent = Number(cap.priorityKw || 0).toFixed(1);
+      $("kpi-prio-basis").textContent = cap.priorityBasis || "static";
+      $("kpi-precap").textContent = gpu.precapW != null ? `Active (${Math.round(gpu.precapW)} W/GPU)` : "Default (unthrottled)";
+
+      if (rel.reading) {
+        $("kpi-52m").textContent = rel.reading.breaker52mClosed ? "52-M CLOSED" : "52-M OPEN";
+        $("kpi-81u").textContent = rel.reading.trip81u ? "TRIPPED" : (rel.reading.pickup81u ? "PICKUP" : "CLEAR");
+        $("kpi-reclose").textContent = rel.reclosePermitted ? "PERMITTED" : "BLOCKED";
+        $("kpi-reclose-reason").textContent = rel.recloseBlockedReason || "Miners asleep check OK";
+      } else {
+        $("kpi-52m").textContent = "NONE";
+        $("kpi-81u").textContent = "unconfigured";
+        $("kpi-reclose").textContent = rel.reclosePermitted ? "OK" : "BLOCKED";
+        $("kpi-reclose-reason").textContent = "Set RELAY_BACKEND=SIMULATED|MODBUS";
+      }
+
+      const fws = Object.values(lat.byFirmware || {});
+      $("kpi-latency").textContent = fws.length
+        ? fws.map(f => `${f.firmware}: ${f.medianS.toFixed(2)}s`).join(", ")
+        : "no curtail samples yet";
+
+      renderFleet(miners.miners || []);
+      renderChart(hist.items || []);
+    } catch (err) {
+      $("ctrl-feedback").textContent = `Refresh error: ${err.message}`;
+    }
+    refreshAlerts();
+    refreshFeed();
+  }
+
+  $("tab-logs").onclick = () => {
+    activeTab = "logs";
+    $("tab-logs").classList.add("active");
+    $("tab-audit").classList.remove("active");
+    refreshFeed();
+  };
+  $("tab-audit").onclick = () => {
+    activeTab = "audit";
+    $("tab-audit").classList.add("active");
+    $("tab-logs").classList.remove("active");
+    refreshFeed();
+  };
+
+  $("btn-precap").onclick = async () => {
+    const capW = Number($("precap-w").value);
+    try {
+      const r = await api("/api/gpu/precap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ capW }),
+      });
+      $("ctrl-feedback").textContent = `GPU pre-cap applied: ${r.capW} W/GPU`;
+      refreshAll();
+    } catch (err) {
+      $("ctrl-feedback").textContent = `Pre-cap refused: ${err.message}`;
+    }
+  };
+
+  for (const btn of document.querySelectorAll("[data-sim]")) {
+    btn.onclick = async () => {
+      try {
+        await api(btn.dataset.sim, { method: "POST" });
+        $("ctrl-feedback").textContent = `Triggered ${btn.textContent}`;
+        refreshAll();
+      } catch (err) {
+        $("ctrl-feedback").textContent = `Sim failed: ${err.message}`;
       }
     };
   }
-  function scheduleReconnect() {
-    wsRetry = Math.min(wsRetry + 1, 6);
-    setTimeout(() => { if (!ws || ws.readyState > 1) connect(); }, 800 * wsRetry);
-  }
 
-  /* ---------------- bootstrap / polling ---------------- */
-  async function initialLoad() {
-    try {
-      const [st, mn] = await Promise.all([
-        fetch(httpUrl("/api/controller/state")).then(r => r.json()),
-        fetch(httpUrl("/api/miners")).then(r => r.json()),
-      ]);
-      renderState(st.state); renderMiners(mn.miners);
-      setConn(true);
-    } catch (e) { setConn(false); toast("Cannot reach backend — check connection (⛭)", "err"); }
-    refreshLogs();
-  }
-  // fallback polling (logs aren't pushed over WS; also covers WS downtime)
-  setInterval(refreshLogs, 4000);
-  setInterval(() => { if (!ws || ws.readyState !== 1) { initialLoad(); } }, 6000);
-  setInterval(() => {
-    const s = Math.floor((Date.now() - startTime) / 1000);
-    $("uptime").textContent = s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s/60)}m` : `${Math.floor(s/3600)}h`;
-    $("clock").textContent = new Date().toLocaleTimeString([], {hour12:false});
-    drawChart(); // keeps the 60s window sliding even between ticks
-  }, 1000);
-
-  /* ---------------- connection popover ---------------- */
-  function refreshConnLabel() { $("connUrl").textContent = apiBase() || "same-origin"; }
-  $("connPill").onclick = () => {
-    $("apiInput").value = apiBase();
-    $("wsPreview").textContent = wsUrl();
-    $("pop").classList.add("open");
-  };
-  $("apiInput").oninput = () => {
-    const tmp = $("apiInput").value.replace(/\/+$/, "");
-    $("wsPreview").textContent = tmp ? tmp.replace(/^http/, "ws") + "/ws" : wsUrl();
-  };
-  $("popCancel").onclick = () => $("pop").classList.remove("open");
-  $("popSave").onclick = () => {
-    localStorage.setItem(LS_API, $("apiInput").value.replace(/\/+$/, ""));
-    refreshConnLabel(); $("pop").classList.remove("open");
-    try { ws && ws.close(); } catch(e){}
-    chart.pts = []; initialLoad(); connect();
-    toast("Reconnected to " + (apiBase() || "same-origin"), "ok");
-  };
-
-  /* ---------------- theme ---------------- */
-  const root = document.documentElement;
-  if (localStorage.getItem("gk_theme")) root.dataset.theme = localStorage.getItem("gk_theme");
-  $("themeBtn").onclick = () => {
-    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-    localStorage.setItem("gk_theme", root.dataset.theme); drawChart();
-  };
-
-  /* ---------------- go ---------------- */
-  refreshConnLabel();
-  initialLoad();
-  connect();
-})();
-</script>
-<script>
-/* Per-Site ROI panel — self-contained, vanilla, no storage. Engine is the
-   single source of truth: sliders/citations from /api/roi/defaults, numbers
-   from /api/roi/calculate (relative URLs, same-origin). */
-(() => {
-  "use strict";
-  const $ = (id) => document.getElementById(id);
-  const money = (v) => (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
-  const moneyM = (v) => (v < 0 ? "-$" : "$") + (Math.abs(v) / 1e6).toFixed(2) + "M";
-  const pct = (v) => (v * 100).toFixed(1) + "%";
-
-  // tab switching (ROI loads lazily so Live Operations stays instant)
-  let loaded = false;
-  document.querySelectorAll(".tab").forEach((t) => t.onclick = () => {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("on"));
-    t.classList.add("on");
-    const v = t.dataset.view;
-    $("viewOps").style.display = v === "ops" ? "" : "none";
-    $("viewRoi").style.display = v === "roi" ? "" : "none";
-    if (v === "roi" && !loaded) { loaded = true; boot(); }
-  });
-
-  let fields = [], presets = [], state = {}, deb = null;
-
-  function fmt(f, v) {
-    if (f.unit === "fraction") return (v * 100).toFixed(f.step < 0.01 ? 1 : 0) + "%";
-    const dec = f.step < 1 ? (f.step < 0.1 ? (f.step < 0.01 ? 3 : 2) : 1) : 0;
-    return v.toLocaleString(undefined, { maximumFractionDigits: dec }) + " " + f.unit;
-  }
-
-  function buildGroups() {
-    let html = "";
-    ["Energy", "Bitcoin", "AI/HPC", "Finance"].forEach((g) => {
-      html += `<div class="roi-grp-h">${g}</div>`;
-      fields.filter((f) => f.group === g).forEach((f) => {
-        html += `<div class="rs" id="rsw_${f.key}"><div class="rs-top">`
-          + `<span class="rs-lbl">${f.label} <span class="rs-i" title="${f.cite}">&#9432;</span></span>`
-          + `<span class="rs-val" id="rv_${f.key}"></span></div>`
-          + `<input type="range" id="ri_${f.key}" min="${f.min}" max="${f.max}" step="${f.step}" value="${state[f.key]}"></div>`;
-      });
-    });
-    $("roiSliders").innerHTML = html;
-    fields.forEach((f) => {
-      const el = $("ri_" + f.key);
-      el.oninput = () => { state[f.key] = parseFloat(el.value); $("rv_" + f.key).textContent = fmt(f, state[f.key]); calc(); };
-      $("rv_" + f.key).textContent = fmt(f, state[f.key]);
-    });
-    feeDim();
-  }
-  function feeDim() {
-    const perMw = state.softwareFeeMode === "per_mw_month";
-    const a = $("rsw_softwareFeePerMwMonth"), b = $("rsw_softwareRevenueSharePct");
-    if (a) a.classList.toggle("dim", !perMw);
-    if (b) b.classList.toggle("dim", perMw);
-  }
-
-  function buildPresets() {
-    const sel = $("roiPreset");
-    presets.forEach((p) => { const o = document.createElement("option"); o.value = p.id; o.textContent = p.label; sel.appendChild(o); });
-    sel.onchange = () => {
-      const p = presets.find((x) => x.id === sel.value);
-      if (!p) return;
-      Object.assign(state, p.overrides);
-      fields.forEach((f) => { const el = $("ri_" + f.key); if (el) { el.value = state[f.key]; $("rv_" + f.key).textContent = fmt(f, state[f.key]); } });
-      calc();
+  function connectWs() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const qs = token ? `?token=${encodeURIComponent(token)}` : "";
+    const ws = new WebSocket(`${proto}://${location.host}/ws${qs}`);
+    ws.onopen = () => {
+      $("ws-dot").className = "dot";
+      $("ws-status").textContent = "Live WS";
+    };
+    ws.onmessage = ev => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "controller:state") renderState(msg.data);
+        if (msg.type === "miners:update") renderFleet(msg.data);
+      } catch {}
+    };
+    ws.onclose = () => {
+      $("ws-dot").className = "dot dead";
+      $("ws-status").textContent = "Reconnecting…";
+      setTimeout(connectWs, 3000);
     };
   }
 
-  $("roiFeeSeg").querySelectorAll("button").forEach((b) => b.onclick = () => {
-    $("roiFeeSeg").querySelectorAll("button").forEach((x) => x.classList.remove("on"));
-    b.classList.add("on"); state.softwareFeeMode = b.dataset.m; feeDim(); calc();
-  });
-
-  // Live tie-in: seed the gas-flow slider from the current PLC reading.
-  $("roiLive").onclick = async () => {
-    if (!fields.length) return;
-    try {
-      const reading = (await (await fetch("/api/plc/latest")).json()).reading;
-      const kw = reading.generatorKw;
-      const f = fields.find((x) => x.key === "gasMcfPerDay");
-      let mcf = Math.round(kw * 24 / state.kwhPerMcf);
-      mcf = Math.max(f.min, Math.min(f.max, mcf));
-      state.gasMcfPerDay = mcf;
-      $("ri_gasMcfPerDay").value = mcf;
-      $("rv_gasMcfPerDay").textContent = fmt(f, mcf);
-      $("roiPreset").value = "";
-      const note = $("roiSeedNote");
-      note.style.color = "var(--green)";
-      note.textContent = `Seeded from live PLC: ${kw.toFixed(1)} kW → ${mcf.toLocaleString()} Mcf/day`;
-      calc();
-    } catch (e) {
-      const note = $("roiSeedNote");
-      note.style.color = "var(--red)";
-      note.textContent = "Could not read live PLC.";
-    }
-  };
-
-  // Print / Save PDF: force the assumptions open so citations are on the page.
-  $("roiPrint").onclick = () => {
-    const d = document.querySelector(".roi-assume");
-    if (d) d.open = true;
-    window.print();
-  };
-
-  function calc() {
-    clearTimeout(deb);
-    deb = setTimeout(async () => {
-      try {
-        const r = await fetch("/api/roi/calculate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state) });
-        if (r.ok) render(await r.json());
-      } catch (e) { /* leave last values on screen */ }
-    }, 150);
-  }
-
-  function render(o) {
-    $("rhWithout").textContent = money(o.withoutDailyNet);
-    $("rhWith").textContent = money(o.withDailyNet);
-    $("rhUpDelta").textContent = "+" + money(o.upliftDaily) + "/day";
-    $("rhUpPct").textContent = o.upliftPct == null ? "" : "+" + Math.round(o.upliftPct * 100) + "%";
-    $("rhFloorPct").textContent = "+" + Math.round(o.dynamicUpliftPct * 100) + "%";
-    $("rhFloorDay").textContent = "+" + money(o.dynamicUpliftDaily) + "/day";
-    $("rhFeeDay").textContent = money(o.softwareFeeDay);
-    $("rhFeeYr").textContent = money(o.softwareFeeDay * 365);
-    $("rmPayback").innerHTML = o.paybackMonths == null ? '<span class="bad">never</span>' : Math.round(o.paybackMonths) + " mo";
-    $("rmIrr").innerHTML = o.irr == null ? '<span class="bad">n/a</span>' : pct(o.irr);
-    $("rmNpv").textContent = moneyM(o.npv);
-    $("rmAnnual").textContent = money(o.annualNet);
-    $("rmCapex").textContent = moneyM(o.capex);
-    $("rmCo2").textContent = Math.round(o.co2eTonnesPerYear).toLocaleString() + " t";
-    const tot = Math.max(1e-9, o.aiRevenueDay + o.btcRevenueDay), ai = o.aiRevenueDay / tot * 100;
-    $("rSplitBar").innerHTML = `<div class="ai sl" style="width:${ai}%">${ai > 12 ? Math.round(ai) + "% AI" : ""}</div>`
-      + `<div class="btc sl" style="width:${100 - ai}%">${100 - ai > 12 ? Math.round(100 - ai) + "% BTC" : ""}</div>`;
-    $("rLegAi").textContent = money(o.aiRevenueDay) + "/d";
-    $("rLegBtc").textContent = money(o.btcRevenueDay) + "/d";
-    $("rBuild").textContent = `${o.gpuCount.toLocaleString()} GPUs · ${o.minerCount.toLocaleString()} miners · ${(o.btcHashrateThS / 1000).toFixed(1)} PH/s · ${(o.availableKw / 1000).toFixed(2)} MW`;
-  }
-
-  function buildAssume() {
-    let html = fields.map((f) => `<div><b>${f.label}:</b> ${fmt(f, state[f.key])} — ${f.cite}</div>`).join("");
-    html += "<div><b>BTC price:</b> bundled inside hashprice (report §1)</div>";
-    html += "<div><b>Labor:</b> $150/day per site (report §4)</div>";
-    html += "<div><b>CO₂e basis:</b> 0.073 tCO₂e/Mcf flared × 63% reduction (report §3, World Bank 2025)</div>";
-    html += "<div><b>Curtailment-only uplift:</b> 11% (Luxor Intelligent Miner 8-14% vs binary on/off, report §5)</div>";
-    $("roiAssume").innerHTML = html;
-  }
-
-  async function boot() {
-    try {
-      const data = await (await fetch("/api/roi/defaults")).json();
-      fields = data.fields; presets = data.presets;
-      fields.forEach((f) => state[f.key] = f.value);
-      state.softwareFeeMode = "per_mw_month";
-      buildGroups(); buildPresets(); buildAssume(); calc();
-    } catch (e) { $("roiSliders").textContent = "Could not reach the backend API."; }
-  }
+  refreshAll();
+  connectWs();
+  setInterval(refreshAll, 5000);
 })();
 </script>
 </body>

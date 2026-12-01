@@ -1,6 +1,6 @@
 # Mithra guardrails (workspace rule)
 
-Mithra is supervisory control software for islanded gas-powered sites where Bitcoin miners act as the reserve for a firm AI (GPU) tier. Read `docs/STATUS-AND-GAPS.md` and `docs/AI-TIER-REFERENCE.md` before planning any change.
+Mithra is supervisory control software for islanded gas-powered sites where Bitcoin miners act as the reserve for a firm AI (GPU) tier. Read `MITHRA-STATUS-AND-GAPS.md` and `docs/AI-TIER-REFERENCE.md` before planning any change.
 
 ## Safety boundaries (never cross)
 - Mithra is supervisory only. Fast protection belongs to hardware (genset controllers, 81U relays, grid-forming battery). Never write code that presents Mithra as a protection function or bypasses a hardware trip.

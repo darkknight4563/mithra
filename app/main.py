@@ -8,34 +8,90 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.models import HealthResponse
 from app.routers import controller as controller_router
-from app.routers import demo, economics, logs, miners, plc, scenario, site, ws
+from app.routers import demo, economics, history, logs, miners, plc, scenario, site, ws
 from app.routers.ws import broadcast_snapshot
+from app.schemas import WatchdogStateResponse
 from app.services.controller import controller
+from app.services.security import audit_log, require_read, validate_startup_config
+from app.services.storage import historian_store
+from app.services.telemetry import OutboundTelemetryPublisher
+from app.services.watchdog import ControllerSupervisor, ControllerWatchdog
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 LAB_DIR = os.path.join(STATIC_DIR, "lab")
 
+watchdog = ControllerWatchdog(
+    controller,
+    timeout_s=settings.watchdog_timeout_s,
+    heartbeat_path=settings.watchdog_heartbeat_path,
+    audit=audit_log,
+    store=historian_store,
+)
+controller.watchdog = watchdog
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Start the control loop on startup and stop it cleanly on shutdown."""
+    """Validate config, supervise control loop + watchdog + telemetry, stop cleanly."""
+    warnings = validate_startup_config(settings)
+    audit_log.configure_path(settings.audit_log_path)
+    historian_store.reconfigure(settings.historian_db_path)
+    watchdog.configure(
+        timeout_s=settings.watchdog_timeout_s,
+        heartbeat_path=settings.watchdog_heartbeat_path,
+    )
+    watchdog.beat()
+    for warn in warnings:
+        controller.log("WARN", f"Startup warning: {warn}")
     # Seed a believable recent log history so the Logs page isn't empty.
     controller.seed_history()
-    # Start the control loop and have each tick push WS updates.
+    # Start supervised control loop and watchdog monitor.
     controller.set_tick_hook(broadcast_snapshot)
-    task = asyncio.create_task(controller.run())
+    supervisor = ControllerSupervisor(
+        controller,
+        watchdog,
+        max_restarts=settings.watchdog_max_restarts,
+        backoff_initial_s=settings.watchdog_backoff_initial_s,
+        backoff_max_s=settings.watchdog_backoff_max_s,
+    )
+    task = asyncio.create_task(supervisor.run())
+    watchdog_task = asyncio.create_task(watchdog.monitor())
+    telemetry_pub = None
+    telemetry_task = None
+    if settings.telemetry_url.strip():
+        telemetry_pub = OutboundTelemetryPublisher(
+            controller,
+            settings.telemetry_url,
+            token=settings.telemetry_token,
+            interval_s=settings.telemetry_interval_s,
+            allow_insecure_http=settings.telemetry_allow_insecure_http,
+        )
+        telemetry_task = asyncio.create_task(telemetry_pub.run())
     try:
         yield
     finally:
-        controller.stop()
+        if telemetry_pub is not None and telemetry_task is not None:
+            telemetry_pub.stop()
+            telemetry_task.cancel()
+            try:
+                await telemetry_task
+            except asyncio.CancelledError:
+                pass
+        watchdog.stop()
+        watchdog_task.cancel()
+        try:
+            await watchdog_task
+        except asyncio.CancelledError:
+            pass
+        supervisor.stop()
         task.cancel()
         try:
             await task
@@ -62,6 +118,7 @@ app.include_router(scenario.router)
 app.include_router(demo.router)
 app.include_router(economics.router)
 app.include_router(site.router)
+app.include_router(history.router)
 app.include_router(ws.router)
 
 
@@ -69,6 +126,40 @@ app.include_router(ws.router)
 async def health() -> HealthResponse:
     """Liveness probe used by the dashboard and orchestration."""
     return HealthResponse(status="ok")
+
+
+@app.get("/health/ready", tags=["system"])
+async def health_ready():
+    """Readiness probe: 200 when healthy, 503 if watchdog safe state is active."""
+    st = watchdog.status()
+    if not st.healthy:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "degraded", "reason": st.safe_state_reason or "watchdog timeout"},
+        )
+    return {"status": "ready"}
+
+
+@app.get(
+    "/api/watchdog",
+    response_model=WatchdogStateResponse,
+    tags=["system"],
+    dependencies=[Depends(require_read)],
+)
+async def watchdog_state() -> WatchdogStateResponse:
+    """Return watchdog heartbeat freshness, safe-state status, and restart count."""
+    st = watchdog.status()
+    return WatchdogStateResponse(
+        healthy=st.healthy,
+        safeStateActive=st.safe_state_active,
+        safeStateReason=st.safe_state_reason,
+        lastBeatAgeS=st.last_beat_age_s,
+        timeoutS=st.timeout_s,
+        beatCount=st.beat_count,
+        restartCount=st.restart_count,
+        minersHeld=st.miners_held,
+        gpuUntouched=st.gpu_untouched,
+    )
 
 
 @app.get("/", include_in_schema=False)

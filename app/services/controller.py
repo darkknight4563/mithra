@@ -36,11 +36,19 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Deque, Literal, Optional
 
-from app.models import BessReading, ControllerState, GpuTierReading, LogEvent, PlcReading
+from app.models import (
+    BessReading,
+    ControllerState,
+    GpuTierReading,
+    LogEvent,
+    PlcReading,
+    RelayReading,
+)
 from app.services.bess import BessInterface
 from app.services.gpu import GpuTierInterface
 from app.services.miners import MinerService
 from app.services.plc import PlcInterface, SimulatedPlc
+from app.services.relay import RelayInterface
 
 Decision = Literal["ADD", "REMOVE", "NONE", "FAILSAFE"]
 
@@ -88,9 +96,9 @@ class Controller:
         loop_interval: int,
         mode: str = "SIMULATION",
         avg_window: int = 5,
-        max_readings: int = 60,
-        # The 82 s scripted demo emits ~250 entries; keep the whole story.
-        max_logs: int = 400,
+        max_readings: int = 3600,
+        # Sized for multi-hour 1 s operation without truncating demos or incidents.
+        max_logs: int = 2000,
         stagger_seconds: float = 2.0,
         nominal_hz: float = 50.0,
         hz_add_margin: float = 0.3,
@@ -112,6 +120,10 @@ class Controller:
         aux_priority_kw: float = 0.0,
         gpu_precap_w: float = 0.0,
         gpu_release_step_kw: float = 50.0,
+        relay: Optional[RelayInterface] = None,
+        reclose_healthy_seconds: float = 5.0,
+        audit=None,
+        alerts=None,
         now: Callable[[], datetime] = _utcnow,
     ) -> None:
         """Wire the controller to a PLC and miner fleet with tuning params."""
@@ -140,11 +152,22 @@ class Controller:
         self.aux_priority_kw = aux_priority_kw
         self.gpu_precap_w = gpu_precap_w
         self.gpu_release_step_kw = gpu_release_step_kw
+        self.relay = relay
+        self.reclose_healthy_seconds = reclose_healthy_seconds
+        self.audit = audit
+        self.alerts = alerts
+        self.watchdog = None
+        self.hold_miners: bool = False
+        self.logs_dropped: int = 0
         self._now = now
         self._discharge_since: Optional[datetime] = None
+        self._reclose_healthy_since: Optional[datetime] = None
+        self._reclose_permitted: Optional[bool] = None
+        self._reclose_blocked_reason: Optional[str] = None
         self._precap_w: Optional[float] = None  # commanded per-GPU cap while releasing
         self.last_bess: Optional[BessReading] = None
         self.last_gpu: Optional[GpuTierReading] = None
+        self.last_relay: Optional[RelayReading] = None
 
         self._avg: Deque[float] = deque(maxlen=avg_window)
         self.readings: Deque[PlcReading] = deque(maxlen=max_readings)
@@ -172,6 +195,8 @@ class Controller:
 
     def _log(self, level: str, message: str) -> LogEvent:
         """Append a LogEvent to the rolling buffer and return it."""
+        if self.logs.maxlen is not None and len(self.logs) >= self.logs.maxlen:
+            self.logs_dropped += 1
         event = LogEvent(level=level, message=message)  # type: ignore[arg-type]
         self.logs.append(event)
         return event
@@ -198,6 +223,17 @@ class Controller:
             return "HOLD"
         return "OK"
 
+    def _audit(self, action: str, target: str, outcome: str, detail: str = "") -> None:
+        """Record an autonomous controller action if an audit log is attached."""
+        if self.audit is not None:
+            self.audit.record(
+                actor=f"controller:{self.control_policy}",
+                action=action,
+                target=target,
+                outcome=outcome,
+                detail=detail,
+            )
+
     def _trip_all(self, reason: str, available_power: float = 0.0) -> None:
         """Fail-safe: every miner OFF, smoothing reset, state updated."""
         for m in self.miners.list_miners():
@@ -205,9 +241,17 @@ class Controller:
                 self.miners.set_power(m.id, "OFF")
         self._avg.clear()
         self._log("CRITICAL", reason)
+        self._audit("FAILSAFE", "fleet:all", "EXECUTED", reason)
         self._update_state(available_power=available_power)
 
     # ---- one control-loop iteration -------------------------------------
+
+    def _record_history_and_alerts(self, reading: PlcReading, decision: Decision) -> None:
+        """Persist tick telemetry, update alerts, and beat the watchdog."""
+        if self.alerts is not None:
+            self.alerts.evaluate(self, reading, decision, now=self._now())
+        if self.watchdog is not None:
+            self.watchdog.beat()
 
     def tick(self) -> Decision:
         """Run a single iteration. Returns the decision taken.
@@ -228,6 +272,7 @@ class Controller:
             self._trip_all(
                 "Generator fault — gas auto-diverts to flare, all miners stopped."
             )
+            self._record_history_and_alerts(reading, "FAILSAFE")
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return "FAILSAFE"
 
@@ -237,11 +282,13 @@ class Controller:
                 f"Under-frequency trip at {reading.frequency_hz} Hz — "
                 "engine overloaded, all miners stopped."
             )
+            self._record_history_and_alerts(reading, "FAILSAFE")
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return "FAILSAFE"
 
         if self.control_policy == "target":
             decision = self._tick_target(reading, freq)
+            self._record_history_and_alerts(reading, decision)
             self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
             return decision
 
@@ -284,7 +331,7 @@ class Controller:
                 f"Power overload detected - shutting down priority {victim.priority} miners",
             )
             decision = "REMOVE"
-        elif off and freq in ("OK", "N/A"):
+        elif off and not self.hold_miners and freq in ("OK", "N/A"):
             candidate = off[0]  # next OFF miner by priority
             projected_load = current_load + candidate.power_kw
             if available_power > projected_load * (1 + self.hysteresis):
@@ -306,6 +353,7 @@ class Controller:
             )
             self._log("INFO", f"Load balanced successfully, current usage: {pct}%")
 
+        self._record_history_and_alerts(reading, decision)
         self._log("INFO", f"Control loop iteration completed in {self._ms(t0)}ms")
         return decision
 
@@ -329,14 +377,31 @@ class Controller:
         return capacity
 
     def _is_stale(
-        self, now: datetime, reading: PlcReading | BessReading | GpuTierReading
+        self,
+        now: datetime,
+        reading: PlcReading | BessReading | GpuTierReading | RelayReading,
     ) -> bool:
         """Return True when ``reading`` is older than the staleness limit."""
         return (now - reading.timestamp).total_seconds() > self.stale_after_s
 
-    def reading_is_stale(self, reading: PlcReading | BessReading | GpuTierReading) -> bool:
+    def reading_is_stale(
+        self, reading: PlcReading | BessReading | GpuTierReading | RelayReading
+    ) -> bool:
         """Return True when ``reading`` is older than the staleness limit now."""
         return self._is_stale(self._now(), reading)
+
+    def miners_confirmed_asleep(self) -> bool:
+        """Return True when no miner in the fleet is ON or BOOTING."""
+        return all(m.status not in ("ON", "BOOTING") for m in self.miners.list_miners())
+
+    def reclose_status(self) -> tuple[bool, Optional[str]]:
+        """Return ``(reclose_permitted, blocked_reason)`` for 52-M interlock."""
+        if self._reclose_permitted is not None:
+            return self._reclose_permitted, self._reclose_blocked_reason
+        asleep = self.miners_confirmed_asleep()
+        if not asleep:
+            return False, "miners not confirmed asleep"
+        return True, None
 
     def _battery_deficit_kw(self, now: datetime, bess: Optional[BessReading]) -> float:
         """Battery discharge kW once it has stayed above threshold long enough."""
@@ -402,6 +467,7 @@ class Controller:
         self._precap_w = watts
         self.state.gpu_precap_w = watts
         self._log("INFO", f"GPU pre-cap {round(watts)} W x {gpu.gpus} GPUs")
+        self._audit("GPU_PRECAP", "gpu:tier", "EXECUTED", f"{round(watts)} W x {gpu.gpus} GPUs")
         return watts
 
     def _release_gpu_cap(self, gpu: GpuTierReading, headroom_kw: float, load_kw: float) -> None:
@@ -413,6 +479,7 @@ class Controller:
             self.gpu.set_power_limit_w(new_w)
         except Exception as exc:
             self._log("WARN", f"GPU cap release failed, holding cap: {exc}")
+            self._audit("GPU_CAP_RELEASE", "gpu:tier", "FAILED", str(exc))
             return
         if new_w >= gpu.default_limit_w:
             self._precap_w = None
@@ -420,16 +487,63 @@ class Controller:
         else:
             self._precap_w = new_w
             self._log("INFO", f"GPU cap raised to {round(new_w)} W")
+        self._audit("GPU_CAP_RELEASE", "gpu:tier", "EXECUTED", f"new cap {round(new_w)} W")
         self.state.gpu_precap_w = self._precap_w
+
+    def _evaluate_reclose_interlock(
+        self,
+        now: datetime,
+        relay: RelayReading,
+        *,
+        stale: bool,
+        freq: str,
+        asleep: bool,
+    ) -> tuple[bool, Optional[str]]:
+        """Compute supervisory 52-M reclose permissive (never commands breaker).
+
+        Blocks reclose until every miner is confirmed asleep, 81U pickup/trip
+        are clear, telemetry is fresh, and bus frequency has stayed healthy for
+        ``reclose_healthy_seconds``.
+        """
+        if stale:
+            self._reclose_healthy_since = None
+            return False, "stale data"
+        if relay.trip_81u:
+            self._reclose_healthy_since = None
+            return False, "81U trip active"
+        if relay.pickup_81u:
+            self._reclose_healthy_since = None
+            return False, "81U pickup active"
+        if relay.breaker_52m_closed:
+            self._reclose_healthy_since = None
+            return True, None
+        if not asleep:
+            self._reclose_healthy_since = None
+            return False, "miners not confirmed asleep"
+        if freq not in ("OK", "N/A"):
+            self._reclose_healthy_since = None
+            return False, "waiting for healthy bus frequency"
+        if self._reclose_healthy_since is None:
+            self._reclose_healthy_since = now
+        held = (now - self._reclose_healthy_since).total_seconds()
+        if held < self.reclose_healthy_seconds:
+            return False, "waiting for healthy bus frequency"
+        return True, None
 
     # ---- target tick ---------------------------------------------------------
 
     def _tick_target(self, reading: PlcReading, freq: str) -> Decision:
         """Shed to the miner power target in one tick; restore at a bounded ramp."""
         now = self._now()
+        tracker = getattr(self.miners, "latency_tracker", None)
+        if tracker is not None:
+            fleet_clock = getattr(self.miners, "_clock", None)
+            t_meter = fleet_clock() if callable(fleet_clock) else now.timestamp()
+            tracker.observe_meter(reading.generator_kw, t_meter)
         bess = self.bess.read() if self.bess is not None else None
         gpu = self.gpu.read() if self.gpu is not None else None
-        self.last_bess, self.last_gpu = bess, gpu
+        relay = self.relay.read() if self.relay is not None else None
+        self.last_bess, self.last_gpu, self.last_relay = bess, gpu, relay
         if gpu is not None and self._is_stale(now, gpu):
             gpu = None  # fall back to the static reserve; no cap release
         priority, basis = self.priority_kw(gpu)
@@ -442,13 +556,20 @@ class Controller:
         load = sum(m.power_kw for m in committed)
         fleet_max = sum(m.power_kw for m in miners if m.status != "ERROR")
 
-        stale = self._is_stale(now, reading) or (
-            bess is not None and self._is_stale(now, bess)
+        stale = (
+            self._is_stale(now, reading)
+            or (bess is not None and self._is_stale(now, bess))
+            or (relay is not None and self._is_stale(now, relay))
+        )
+        relay_open_or_tripped = relay is not None and (
+            not relay.breaker_52m_closed or relay.trip_81u
         )
         deficit = self._battery_deficit_kw(now, bess)
         if stale:
             target = min(self.stale_target_kw, fleet_max)
             self._log("WARN", "Readings stale - holding fleet at conservative target")
+        elif relay_open_or_tripped:
+            target = 0.0
         else:
             target = miner_target_kw(
                 capacity,
@@ -465,29 +586,88 @@ class Controller:
         decision: Decision = "NONE"
         shed_kw = 0.0
         shed_n = 0
+        shed_blocks: list[str] = []
+        set_block = getattr(self.miners, "set_block_power", None)
         while committed and load > target:
-            victim = committed.pop()
-            self.miners.set_power(victim.id, "OFF")
-            load -= victim.power_kw
-            shed_kw += victim.power_kw
-            shed_n += 1
+            victim = committed[-1]
+            if victim.block is not None:
+                block_name = victim.block
+                block_members = [m for m in committed if m.block == block_name]
+                committed = [m for m in committed if m.block != block_name]
+                if callable(set_block):
+                    try:
+                        set_block(block_name, "OFF", meter_kw_before=reading.generator_kw)
+                    except TypeError:
+                        set_block(block_name, "OFF")
+                else:
+                    for m in block_members:
+                        self.miners.set_power(m.id, "OFF")
+                blk_kw = sum(m.power_kw for m in block_members)
+                load -= blk_kw
+                shed_kw += blk_kw
+                shed_n += len(block_members)
+                shed_blocks.append(block_name)
+            else:
+                victim = committed.pop()
+                try:
+                    self.miners.set_power(victim.id, "OFF", meter_kw_before=reading.generator_kw)
+                except TypeError:
+                    self.miners.set_power(victim.id, "OFF")
+                load -= victim.power_kw
+                shed_kw += victim.power_kw
+                shed_n += 1
         if shed_n:
             if stale:
                 reason = "stale data"
+            elif relay_open_or_tripped:
+                reason = "81U / 52-M open - holding miners asleep"
             elif deficit:
                 reason = f"battery discharging {round(deficit, 1)} kW"
             elif freq == "LOW":
                 reason = f"under-frequency {reading.frequency_hz} Hz"
             else:
                 reason = "capacity"
+            blk_note = f" across blocks {','.join(shed_blocks)}" if shed_blocks else ""
             self._log(
                 "CRITICAL",
-                f"Shed {shed_n} miners ({round(shed_kw, 1)} kW) to target "
+                f"Shed {shed_n} miners{blk_note} ({round(shed_kw, 1)} kW) to target "
                 f"{round(target, 1)} kW ({reason})",
             )
+            self._audit(
+                "LOOP_REMOVE",
+                f"blocks:{','.join(shed_blocks)}" if shed_blocks else "fleet:miners",
+                "EXECUTED",
+                f"shed {shed_n} miners ({round(shed_kw, 1)} kW) to target {round(target, 1)} kW",
+            )
             decision = "REMOVE"
+
+        relay_clear = relay is None or (
+            relay.breaker_52m_closed and not relay.trip_81u and not relay.pickup_81u
+        )
+        if relay is not None:
+            asleep = self.miners_confirmed_asleep()
+            prev_perm = self._reclose_permitted
+            permitted, blocked_reason = self._evaluate_reclose_interlock(
+                now, relay, stale=stale, freq=freq, asleep=asleep
+            )
+            self._reclose_permitted = permitted
+            self._reclose_blocked_reason = blocked_reason
+            if not relay.breaker_52m_closed and permitted and not prev_perm:
+                self._log(
+                    "INFO",
+                    "Miners confirmed asleep and bus healthy - 52-M reclose permitted",
+                )
+            self.state.breaker_52m_closed = relay.breaker_52m_closed
+            self.state.relay_81u_trip = relay.trip_81u
+            self.state.reclose_permitted = permitted
+        else:
+            self.state.breaker_52m_closed = None
+            self.state.relay_81u_trip = None
+            self.state.reclose_permitted = None
+
         bus_ok = (
             not stale
+            and relay_clear
             and freq in ("OK", "N/A")
             and (bess is None or (
                 bess.power_kw <= self.bess_discharge_threshold_kw
@@ -497,7 +677,7 @@ class Controller:
         if shed_n == 0 and bus_ok and self._precap_w is not None and gpu is not None:
             # The AI tier comes back first; miners wait until the cap is released.
             self._release_gpu_cap(gpu, self.buffer_factor * capacity, load)
-        elif shed_n == 0 and bus_ok and self._precap_w is None:
+        elif shed_n == 0 and bus_ok and not self.hold_miners and self._precap_w is None:
             added = 0.0
             for m in sorted((m for m in miners if m.status == "OFF"), key=lambda m: m.priority):
                 if added + m.power_kw > self.restore_ramp_kw:
@@ -508,6 +688,9 @@ class Controller:
                 added += m.power_kw
                 load += m.power_kw
             if added:
+                self._audit(
+                    "LOOP_ADD", "fleet:miners", "EXECUTED", f"restored {round(added, 1)} kW"
+                )
                 decision = "ADD"
 
         self.state.target_kw = round(target, 2)
@@ -730,6 +913,9 @@ def build_controller(
     from app.services.bess import get_bess
     from app.services.gpu import get_gpu_tier
     from app.services.plc import get_plc
+    from app.services.relay import get_relay
+    from app.services.security import audit_log
+    from app.services.storage import alert_engine
 
     return Controller(
         plc=get_plc(settings),
@@ -738,6 +924,8 @@ def build_controller(
         hysteresis=settings.hysteresis,
         loop_interval=settings.loop_interval,
         mode=settings.mode,
+        max_readings=settings.max_readings,
+        max_logs=settings.max_logs,
         nominal_hz=settings.nominal_hz,
         hz_add_margin=settings.hz_add_margin,
         hz_shed_margin=settings.hz_shed_margin,
@@ -758,6 +946,10 @@ def build_controller(
         aux_priority_kw=settings.aux_priority_kw,
         gpu_precap_w=settings.gpu_precap_w,
         gpu_release_step_kw=settings.gpu_release_step_kw,
+        relay=get_relay(settings),
+        reclose_healthy_seconds=settings.reclose_healthy_seconds,
+        audit=audit_log,
+        alerts=alert_engine,
     )
 
 

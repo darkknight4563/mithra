@@ -17,6 +17,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.schemas import ControllerStateOut
 from app.services.controller import controller
+from app.services.security import audit_log, authenticate_websocket
 
 router = APIRouter(tags=["ws"])
 
@@ -89,7 +90,19 @@ async def broadcast_snapshot() -> None:
 
 @router.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket) -> None:
-    """Accept a client, send an initial snapshot, and keep it subscribed."""
+    """Accept an authenticated client, send initial snapshot, and keep subscribed."""
+    actor = authenticate_websocket(websocket)
+    if actor is None:
+        audit_log.record(
+            actor="api:unauthenticated",
+            action="WS /ws",
+            target="/ws",
+            outcome="DENIED",
+            detail="missing or invalid WebSocket token",
+            source_ip=websocket.client.host if websocket.client else None,
+        )
+        await websocket.close(code=1008)
+        return
     await manager.connect(websocket)
     try:
         # Send an immediate snapshot so a freshly-connected client is in sync.

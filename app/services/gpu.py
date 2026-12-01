@@ -15,9 +15,11 @@ an under-frequency event or a trip; it only pre-caps on request and releases.
 
 Backends:
   * `SimulatedGpuTier` — in-process fake.
+  * `DcgmGpuTier` — multi-host NVIDIA DCGM Exporter (/metrics) + ``dcgmi config``
+    capping (preferred over ``nvidia-smi`` for cluster deployments).
   * `NvidiaSmiGpuTier` — `nvidia-smi` on one host (or through a command
     prefix such as ``ssh gpu01 nvidia-smi``). Setting a limit needs root.
-  * `RedfishGpuTier` — BMC chassis power over Redfish. Read-only stub.
+  * `RedfishGpuTier` — BMC chassis power read and PATCH power capping over Redfish.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import shlex
 import subprocess
 import urllib.request
@@ -35,6 +38,13 @@ from typing import Callable, Optional
 from app.models import GpuTierReading
 
 _EPOCH = datetime.fromtimestamp(0, timezone.utc)
+
+# Matches Prometheus exposition lines emitted by NVIDIA dcgm-exporter, e.g.:
+#   DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-abc"} 312.5
+_PROM_LINE_RE = re.compile(
+    r"^(DCGM_FI_DEV_[A-Z0-9_]+)\{([^}]*)\}\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$"
+)
+_GPU_LABEL_RE = re.compile(r'(?:^|,)\s*(?:gpu|UUID)="([^"]+)"')
 
 
 class GpuTierInterface(ABC):
@@ -152,6 +162,125 @@ class NvidiaSmiGpuTier(GpuTierInterface):
         self._run(self.command + ["-pl", str(int(round(watts)))])
 
 
+def _http_get_text(url: str) -> str:  # pragma: no cover
+    """GET a plain-text HTTP endpoint (e.g. DCGM Exporter /metrics)."""
+    req = urllib.request.Request(url, headers={"Accept": "text/plain"})
+    with urllib.request.urlopen(req, timeout=2) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+class DcgmGpuTier(GpuTierInterface):
+    """Multi-host NVIDIA GPU tier via DCGM Exporter + ``dcgmi config``.
+
+    Reads per-GPU draw and power limits from one or more DCGM Exporter
+    Prometheus ``/metrics`` endpoints (``DCGM_FI_DEV_POWER_USAGE``,
+    ``DCGM_FI_DEV_ENFORCED_POWER_LIMIT`` / ``DCGM_FI_DEV_POWER_MGMT_LIMIT``,
+    ``DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN``, ``DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX``).
+    Sets per-GPU limits across all configured DCGM hostengines via
+    ``dcgmi config --host <host> --set -P <W>``.
+
+    On a failed read the last good reading is returned with its original
+    timestamp (stale), so the controller falls back to the static reserve.
+    """
+
+    def __init__(
+        self,
+        exporter_urls: list[str],
+        hosts: Optional[list[str]] = None,
+        *,
+        dcgmi_command: str = "dcgmi",
+        min_limit_w: float = 200.0,
+        default_limit_w: float = 700.0,
+        get_text: Optional[Callable[[str], str]] = None,
+        run: Callable[[list[str]], str] = _run,
+        logger: Optional[logging.Logger] = None,
+    ) -> None:
+        """Store exporter URLs, DCGM hostengine targets, and injectable I/O."""
+        self.exporter_urls = [u.strip() for u in exporter_urls if u.strip()]
+        self.hosts = [h.strip() for h in (hosts or []) if h.strip()]
+        self.dcgmi_command = shlex.split(dcgmi_command)
+        self.min_limit_w = float(min_limit_w)
+        self.default_limit_w = float(default_limit_w)
+        self._get_text = get_text or _http_get_text
+        self._run = run
+        self._logger = logger or logging.getLogger(__name__)
+        self._last_good: Optional[GpuTierReading] = None
+
+    @staticmethod
+    def _parse_exporter(text: str) -> dict[str, dict[str, float]]:
+        """Parse DCGM Exporter Prometheus text into ``{gpu_key: {metric: val}}``."""
+        per_gpu: dict[str, dict[str, float]] = {}
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = _PROM_LINE_RE.match(line)
+            if not match:
+                continue
+            metric, labels, val_str = match.groups()
+            gpu_match = _GPU_LABEL_RE.search(labels)
+            if not gpu_match:
+                continue
+            gpu_key = gpu_match.group(1)
+            per_gpu.setdefault(gpu_key, {})[metric] = float(val_str)
+        return per_gpu
+
+    def read(self) -> GpuTierReading:
+        """Aggregate power and enforced limits across all DCGM exporters."""
+        try:
+            if not self.exporter_urls:
+                raise ValueError("No DCGM exporter URLs configured")
+            power_vals: list[float] = []
+            limit_vals: list[Optional[float]] = []
+            min_vals: list[float] = []
+            max_vals: list[float] = []
+            for url in self.exporter_urls:
+                parsed = self._parse_exporter(self._get_text(url))
+                if not parsed:
+                    raise ValueError(f"No DCGM GPU metrics found at {url}")
+                for metrics in parsed.values():
+                    if "DCGM_FI_DEV_POWER_USAGE" not in metrics:
+                        raise ValueError(f"Missing DCGM_FI_DEV_POWER_USAGE at {url}")
+                    power_vals.append(metrics["DCGM_FI_DEV_POWER_USAGE"])
+                    lim = metrics.get("DCGM_FI_DEV_ENFORCED_POWER_LIMIT")
+                    if lim is None:
+                        lim = metrics.get("DCGM_FI_DEV_POWER_MGMT_LIMIT")
+                    limit_vals.append(lim)
+                    if "DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN" in metrics:
+                        min_vals.append(metrics["DCGM_FI_DEV_POWER_MGMT_LIMIT_MIN"])
+                    if "DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX" in metrics:
+                        max_vals.append(metrics["DCGM_FI_DEV_POWER_MGMT_LIMIT_MAX"])
+
+            limit_kw = (
+                round(sum(limit_vals) / 1000.0, 3)  # type: ignore[arg-type]
+                if limit_vals and all(v is not None for v in limit_vals)
+                else None
+            )
+            min_w = max(min_vals) if len(min_vals) == len(power_vals) else self.min_limit_w
+            def_w = min(max_vals) if len(max_vals) == len(power_vals) else self.default_limit_w
+            self._last_good = GpuTierReading(
+                power_kw=round(sum(power_vals) / 1000.0, 3),
+                limit_kw=limit_kw,
+                gpus=len(power_vals),
+                min_limit_w=min_w,
+                default_limit_w=def_w,
+            )
+            return self._last_good
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self._logger.error("DCGM read failed: %s", exc)
+        if self._last_good is not None:
+            return self._last_good
+        return GpuTierReading(timestamp=_EPOCH, power_kw=0.0)
+
+    def set_power_limit_w(self, watts: float) -> None:
+        """Apply ``watts`` across every DCGM hostengine via ``dcgmi config --set -P``."""
+        if not self.hosts:
+            raise ValueError("No DCGM hostengine targets configured (GPU_DCGM_HOSTS)")
+        target_w = str(int(round(watts)))
+        for host in self.hosts:
+            self._run(self.dcgmi_command + ["config", "--host", host, "--set", "-P", target_w])
+
+
 def _https_get_json(url: str, user: str, password: str) -> dict:  # pragma: no cover
     """GET a Redfish resource with basic auth (TLS verified by default)."""
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
@@ -162,15 +291,33 @@ def _https_get_json(url: str, user: str, password: str) -> dict:  # pragma: no c
         return json.load(resp)
 
 
+def _https_patch_json(
+    url: str, payload: dict, user: str, password: str
+) -> dict:  # pragma: no cover
+    """PATCH a Redfish resource with a JSON body and basic auth."""
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        method="PATCH",
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+    )
+    if user:
+        token = base64.b64encode(f"{user}:{password}".encode()).decode()
+        req.add_header("Authorization", f"Basic {token}")
+    with urllib.request.urlopen(req, timeout=2) as resp:
+        raw = resp.read()
+        return json.loads(raw.decode("utf-8")) if raw else {}
+
+
 class RedfishGpuTier(GpuTierInterface):
-    """Server power from BMCs over Redfish (stub: read-only, untested on hardware).
+    """Server power read and BMC power capping over Redfish (untested on hardware).
 
     Reads ``/redfish/v1/Chassis/{id}/Power`` -> ``PowerControl[0].PowerConsumedWatts``
-    and, if present, ``PowerControl[0].PowerLimit.LimitInWatts`` (DMTF Power
-    schema). Newer BMCs move this to ``PowerSubsystem`` / ``EnvironmentMetrics``;
-    verify per vendor. This is whole-server power (CPUs, fans, NICs included),
-    so set AUX_PRIORITY_KW to exclude it. Capping is not implemented: BMC power
-    limits act on the whole server, slowly, and differ by vendor.
+    and ``PowerControl[0].PowerLimit.LimitInWatts`` (DMTF Power schema).
+    Applies pre-job caps via ``PATCH /redfish/v1/Chassis/{id}/Power`` setting
+    ``PowerControl[0].PowerLimit.LimitInWatts`` to
+    ``chassis_base_w + gpus_per_chassis * watts``.
     """
 
     def __init__(
@@ -179,14 +326,26 @@ class RedfishGpuTier(GpuTierInterface):
         chassis: list[str],
         *,
         get_json: Optional[Callable[[str], dict]] = None,
+        patch_json: Optional[Callable[[str, dict], dict]] = None,
         user: str = "",
         password: str = "",
+        gpus_per_chassis: int = 8,
+        chassis_base_w: float = 0.0,
+        min_limit_w: Optional[float] = None,
+        default_limit_w: Optional[float] = None,
         logger: Optional[logging.Logger] = None,
     ) -> None:
-        """Store the BMC URL, chassis ids and an injectable JSON getter."""
+        """Store BMC URL, chassis ids, cap-mapping params, and injectable HTTP."""
         self.base_url = base_url.rstrip("/")
         self.chassis = chassis
+        self.gpus_per_chassis = gpus_per_chassis
+        self.chassis_base_w = chassis_base_w
+        self.min_limit_w = min_limit_w
+        self.default_limit_w = default_limit_w
         self._get = get_json or (lambda url: _https_get_json(url, user, password))
+        self._patch = patch_json or (
+            lambda url, payload: _https_patch_json(url, payload, user, password)
+        )
         self._logger = logger or logging.getLogger(__name__)
         self._last_good: Optional[GpuTierReading] = None
 
@@ -203,7 +362,14 @@ class RedfishGpuTier(GpuTierInterface):
             limit_kw = None
             if limits and all(v is not None for v in limits):
                 limit_kw = round(sum(limits) / 1000.0, 3)
-            self._last_good = GpuTierReading(power_kw=round(watts / 1000.0, 3), limit_kw=limit_kw)
+            gpus = len(self.chassis) * self.gpus_per_chassis if self.gpus_per_chassis > 0 else 0
+            self._last_good = GpuTierReading(
+                power_kw=round(watts / 1000.0, 3),
+                limit_kw=limit_kw,
+                gpus=gpus,
+                min_limit_w=self.min_limit_w,
+                default_limit_w=self.default_limit_w,
+            )
             return self._last_good
         except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             self._logger.error("Redfish read failed: %s", exc)
@@ -212,8 +378,17 @@ class RedfishGpuTier(GpuTierInterface):
         return GpuTierReading(timestamp=_EPOCH, power_kw=0.0)
 
     def set_power_limit_w(self, watts: float) -> None:
-        """Not implemented for Redfish (see class docstring)."""
-        raise NotImplementedError("Redfish GPU capping is not implemented")
+        """PATCH chassis ``LimitInWatts`` across all configured BMCs."""
+        if not self.chassis or self.gpus_per_chassis <= 0:
+            raise ValueError("Redfish capping requires chassis ids and gpus_per_chassis > 0")
+        chassis_watts = int(round(self.chassis_base_w + self.gpus_per_chassis * watts))
+        payload = {
+            "PowerControl": [
+                {"PowerLimit": {"LimitInWatts": chassis_watts, "LimitException": "NoAction"}}
+            ]
+        }
+        for cid in self.chassis:
+            self._patch(f"{self.base_url}/redfish/v1/Chassis/{cid}/Power", payload)
 
 
 def get_gpu_tier(settings) -> Optional[GpuTierInterface]:
@@ -222,6 +397,16 @@ def get_gpu_tier(settings) -> Optional[GpuTierInterface]:
         return SimulatedGpuTier()
     if settings.gpu_backend == "NVIDIA_SMI":
         return NvidiaSmiGpuTier(settings.gpu_smi_command)
+    if settings.gpu_backend == "DCGM":
+        urls = [u.strip() for u in settings.gpu_dcgm_exporter_urls.split(",") if u.strip()]
+        hosts = [h.strip() for h in settings.gpu_dcgm_hosts.split(",") if h.strip()]
+        return DcgmGpuTier(
+            urls,
+            hosts,
+            dcgmi_command=settings.gpu_dcgm_command,
+            min_limit_w=settings.gpu_dcgm_min_limit_w,
+            default_limit_w=settings.gpu_dcgm_default_limit_w,
+        )
     if settings.gpu_backend == "REDFISH":
         chassis = [c.strip() for c in settings.gpu_redfish_chassis.split(",") if c.strip()]
         return RedfishGpuTier(
@@ -229,5 +414,9 @@ def get_gpu_tier(settings) -> Optional[GpuTierInterface]:
             chassis,
             user=settings.gpu_redfish_user,
             password=settings.gpu_redfish_password,
+            gpus_per_chassis=settings.gpu_redfish_gpus_per_chassis,
+            chassis_base_w=settings.gpu_redfish_chassis_base_w,
+            min_limit_w=settings.gpu_redfish_min_limit_w,
+            default_limit_w=settings.gpu_redfish_default_limit_w,
         )
     return None
