@@ -410,9 +410,11 @@ def run_closed_loop(
     over_target_ticks = 0
     max_over_target_ticks = 0
 
-    # Track when frequency settles back inside +/- 0.3 Hz after t_event.
+    # Track when frequency first settles back inside +/- 0.3 Hz for >= 1.0 s after t_event.
     last_out_of_band_t: Optional[float] = None
     seen_excursion = False
+    settled_recovery_s: Optional[float] = None
+    in_band_since_t: Optional[float] = None
 
     for k in range(steps + 1):
         t = k * physics_dt
@@ -488,6 +490,12 @@ def run_closed_loop(
             if abs(plant.f - site.f0) > 0.3:
                 seen_excursion = True
                 last_out_of_band_t = t
+                in_band_since_t = None
+            elif seen_excursion and settled_recovery_s is None:
+                if in_band_since_t is None:
+                    in_band_since_t = t
+                elif t - in_band_since_t >= 1.0:
+                    settled_recovery_s = max(0.0, in_band_since_t - t_event)
             if plant.Pb > bess_discharge_threshold_kw:
                 bess_streak_s += physics_dt
                 max_bess_streak_s = max(max_bess_streak_s, bess_streak_s)
@@ -498,6 +506,8 @@ def run_closed_loop(
     if plant.survived:
         if not seen_excursion:
             recovery_s = 0.0
+        elif settled_recovery_s is not None:
+            recovery_s = settled_recovery_s
         elif last_out_of_band_t is not None:
             recovery_s = max(0.0, last_out_of_band_t - t_event)
 
