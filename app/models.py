@@ -85,6 +85,32 @@ class Miner(CamelModel):
     power_kw: float
     hashrate_mhs: Optional[float] = None
     last_seen: datetime = Field(default_factory=_utcnow)
+    block: Optional[str] = None  # optional PDU / container block name
+    firmware: Optional[str] = None  # bos | luxos | whatsminer | stock | simulated
+
+
+class ReleaseLatencyEvent(CamelModel):
+    """One measured command-to-release curtailment latency sample."""
+
+    timestamp: datetime = Field(default_factory=_utcnow)
+    miner_id: int
+    block: Optional[str] = None
+    firmware: str
+    command_kw: float
+    latency_s: float
+    source: Literal["meter", "api"] = "meter"
+
+
+class FirmwareLatencyStats(CamelModel):
+    """Summary of measured curtailment release latencies for one firmware type."""
+
+    firmware: str
+    count: int
+    min_s: float
+    median_s: float
+    p95_s: float
+    max_s: float
+    last_s: float
 
 
 class ControllerState(BaseModel):

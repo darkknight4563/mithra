@@ -500,6 +500,11 @@ class Controller:
     def _tick_target(self, reading: PlcReading, freq: str) -> Decision:
         """Shed to the miner power target in one tick; restore at a bounded ramp."""
         now = self._now()
+        tracker = getattr(self.miners, "latency_tracker", None)
+        if tracker is not None:
+            fleet_clock = getattr(self.miners, "_clock", None)
+            t_meter = fleet_clock() if callable(fleet_clock) else now.timestamp()
+            tracker.observe_meter(reading.generator_kw, t_meter)
         bess = self.bess.read() if self.bess is not None else None
         gpu = self.gpu.read() if self.gpu is not None else None
         relay = self.relay.read() if self.relay is not None else None
@@ -546,12 +551,36 @@ class Controller:
         decision: Decision = "NONE"
         shed_kw = 0.0
         shed_n = 0
+        shed_blocks: list[str] = []
+        set_block = getattr(self.miners, "set_block_power", None)
         while committed and load > target:
-            victim = committed.pop()
-            self.miners.set_power(victim.id, "OFF")
-            load -= victim.power_kw
-            shed_kw += victim.power_kw
-            shed_n += 1
+            victim = committed[-1]
+            if victim.block is not None:
+                block_name = victim.block
+                block_members = [m for m in committed if m.block == block_name]
+                committed = [m for m in committed if m.block != block_name]
+                if callable(set_block):
+                    try:
+                        set_block(block_name, "OFF", meter_kw_before=reading.generator_kw)
+                    except TypeError:
+                        set_block(block_name, "OFF")
+                else:
+                    for m in block_members:
+                        self.miners.set_power(m.id, "OFF")
+                blk_kw = sum(m.power_kw for m in block_members)
+                load -= blk_kw
+                shed_kw += blk_kw
+                shed_n += len(block_members)
+                shed_blocks.append(block_name)
+            else:
+                victim = committed.pop()
+                try:
+                    self.miners.set_power(victim.id, "OFF", meter_kw_before=reading.generator_kw)
+                except TypeError:
+                    self.miners.set_power(victim.id, "OFF")
+                load -= victim.power_kw
+                shed_kw += victim.power_kw
+                shed_n += 1
         if shed_n:
             if stale:
                 reason = "stale data"
@@ -563,9 +592,10 @@ class Controller:
                 reason = f"under-frequency {reading.frequency_hz} Hz"
             else:
                 reason = "capacity"
+            blk_note = f" across blocks {','.join(shed_blocks)}" if shed_blocks else ""
             self._log(
                 "CRITICAL",
-                f"Shed {shed_n} miners ({round(shed_kw, 1)} kW) to target "
+                f"Shed {shed_n} miners{blk_note} ({round(shed_kw, 1)} kW) to target "
                 f"{round(target, 1)} kW ({reason})",
             )
             decision = "REMOVE"

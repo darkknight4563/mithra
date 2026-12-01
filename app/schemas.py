@@ -8,7 +8,16 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models import BessReading, GpuTierReading, LogEvent, Miner, PlcReading, RelayReading
+from app.models import (
+    BessReading,
+    FirmwareLatencyStats,
+    GpuTierReading,
+    LogEvent,
+    Miner,
+    PlcReading,
+    RelayReading,
+    ReleaseLatencyEvent,
+)
 
 
 class ControllerStateOut(BaseModel):
@@ -92,6 +101,21 @@ class MinerResponse(BaseModel):
     """Envelope for a single (updated) miner."""
 
     miner: Miner
+
+
+class BlockPowerResponse(BaseModel):
+    """Envelope for a per-block miner power command."""
+
+    block: str
+    state: Literal["ON", "OFF"]
+    miners: list[Miner]
+
+
+class FleetLatencyResponse(BaseModel):
+    """Command-to-meter release latency stats grouped by miner firmware."""
+
+    byFirmware: dict[str, FirmwareLatencyStats]
+    events: list[ReleaseLatencyEvent]
 
 
 class ControllerStateResponse(BaseModel):
