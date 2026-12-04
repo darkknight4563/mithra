@@ -175,6 +175,25 @@ class Settings(BaseSettings):
     watchdog_backoff_max_s: float = 30.0
     watchdog_heartbeat_path: str = ""  # optional file touched per tick for host monitor
 
+    # Tide: opt-in power-following batch-inference governor (see app/tide/).
+    # Disabled by default; hardware owns fast protection and miners stay the
+    # fast reserve. Tide governs slow-band batch admission and ramp rate only.
+    tide_enabled: bool = False
+    tide_db_path: str = ":memory:"
+    tide_worker_backend: Literal["SIMULATED", "VLLM", "SGLANG", "LLAMACPP", "COLIBRI"] = (
+        "SIMULATED"
+    )
+    tide_worker_url: str = ""
+    tide_worker_api_key: str = ""
+    tide_max_concurrency: int = 64
+    tide_stale_after_s: float = 5.0
+    tide_hashprice_usd_ph_day: float = 25.57  # Luxor Hashrate Index, 29 Nov 2026
+    tide_fleet_j_per_th: float = 13.5
+    tide_token_price_usd_per_m: float = 0.135
+    tide_gpu_amortisation_usd_per_kwh: float = 0.0
+    tide_ai_min_kw: float = 0.0
+    tide_ai_max_kw: float = 480.0
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Parse ALLOWED_ORIGINS into a clean list of exact origins."""
