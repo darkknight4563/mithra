@@ -292,5 +292,5 @@ tests/                    216 tests covering unit, parity, study, closed-loop, M
 
 ## Author
 
-Ali Emadi — process engineer (Aker Solutions, FEED on gas processing; Baker
+Shahan Emadi — process engineer (Aker Solutions, FEED on gas processing; Baker
 Hughes, real-time North Sea operations) turned applied AI engineer. Oslo.
