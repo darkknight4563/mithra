@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.models import HealthResponse
 from app.routers import controller as controller_router
-from app.routers import demo, economics, history, logs, miners, plc, scenario, site, ws
+from app.routers import demo, economics, history, logs, miners, plc, scenario, site, tide, ws
 from app.routers.ws import broadcast_snapshot
 from app.schemas import WatchdogStateResponse
 from app.services.controller import controller
@@ -75,9 +75,29 @@ async def lifespan(app: FastAPI):
             allow_insecure_http=settings.telemetry_allow_insecure_http,
         )
         telemetry_task = asyncio.create_task(telemetry_pub.run())
+
+    tide_task = None
+    if settings.tide_enabled:
+        tide.tide_store.reconfigure(settings.tide_db_path)
+
+        async def _run_tide_loop() -> None:
+            while True:
+                sig = tide.build_headroom_signal_from_controller()
+                tide.tide_governor.evaluate(sig, dt_s=1.0)
+                await tide.tide_governor.drain_once()
+                await asyncio.sleep(1.0)
+
+        tide_task = asyncio.create_task(_run_tide_loop())
     try:
         yield
     finally:
+        if tide_task is not None:
+            tide.tide_governor.stop()
+            tide_task.cancel()
+            try:
+                await tide_task
+            except asyncio.CancelledError:
+                pass
         if telemetry_pub is not None and telemetry_task is not None:
             telemetry_pub.stop()
             telemetry_task.cancel()
@@ -119,6 +139,7 @@ app.include_router(demo.router)
 app.include_router(economics.router)
 app.include_router(site.router)
 app.include_router(history.router)
+app.include_router(tide.router)
 app.include_router(ws.router)
 
 

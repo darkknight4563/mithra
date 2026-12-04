@@ -127,6 +127,16 @@ default; see `docs/AI-TIER-REFERENCE.md` and `CHANGES-ai-tier.md`):
   **never** sheds GPUs, `GET /api/watchdog`, `GET /health/ready`),
   exponential-backoff crash supervisor (`scripts/systemd/mithra.service`), and
   configurable non-truncating log buffer (`MAX_LOGS=2000`).
+* **Tide (opt-in power-following batch-inference governor, `app/tide/`):**
+  OpenAI-Batch-compatible API (`/v1/files`, `/v1/batches`, SQLite
+  store-and-forward queue with optional gzip transfer for Starlink/weak-fibre
+  links), OpenAI-compatible adapters for `vLLM`, `SGLang`, `llama.cpp`, and
+  `Colibri` (`coli serve`) plus a `SimulatedInferenceWorker`, a 1 s headroom
+  governor (concurrency, chunked-prefill ramp cap, conservative stale/fault
+  admission pause — **never** a substitute for hardware protection), and a
+  merit-order dispatcher comparing live hash revenue (`hashprice × J/TH`)
+  against measured `tokens/kWh × token_price` (`GET /api/tide/status`,
+  `POST /api/tide/dispatch-config`, enabled via `TIDE_ENABLED=true`).
 
 ## CLIs & Engineering Tools
 
@@ -155,6 +165,9 @@ python -m app.commissioning.cli run --site-name "Demo" --operator "Ali" \
     --mode sim --stage both --signing-key "$MITHRA_SIGNING_KEY" --out-dir ./comm-out
 python -m app.commissioning.cli verify ./comm-out/commissioning-report.json \
     --signing-key "$MITHRA_SIGNING_KEY"
+
+# 6. Tide power-following batch-inference replay proof on app/sim/plant.py (JSON + HTML)
+python -m app.tide.cli replay --out-dir ./tide-replay-out
 ```
 
 ## What it is not (yet)
@@ -198,7 +211,7 @@ FLEET_CONFIG=fleet.json        # copy fleet.example.json and edit
 ## Test
 
 ```bash
-python -m pytest             # 216 tests (unit, study, closed-loop, real loopback Modbus TCP)
+python -m pytest             # 222 tests (unit, study, closed-loop, real loopback Modbus TCP, Tide)
 flake8 app tests && pydocstyle app
 python scripts/verify_live.py https://your-deployment   # behavioural check against a running instance
 ```
@@ -215,7 +228,7 @@ app/
   main.py                 FastAPI app, supervised control loop, watchdog, dashboard
   config.py               settings (.env) — mode, Modbus, governor, fleet, auth, historian
   models.py / schemas.py  domain models and the camelCase wire contract
-  routers/                plc · miners · controller · logs · history · scenario · demo · economics · site · ws
+  routers/                plc · miners · controller · logs · history · scenario · demo · economics · site · tide · ws
   services/
     controller.py         supervisory loop (legacy + target), block shedding, 52-M interlock, failsafe
     plc.py                PlcInterface, SimulatedPlc, single-register RealPlc
@@ -238,6 +251,7 @@ app/
   study/                  CSV/historian ingest, H/Te/ramp_up/latency calibration, HTML + PDF study reports
   hooks/                  Slurm prolog & Kubernetes initContainer GPU pre-cap hooks
   commissioning/          staged HITL commissioning CLI + HMAC-SHA256 signed JSON/HTML/PDF reports
+  tide/                   power-following batch-inference governor (OpenAI Batch SQLite queue, vLLM/SGLang/llama.cpp/Colibri adapters, merit-order dispatcher, plant.py replay CLI)
   static/index.html       AI-tier host control dashboard
 scripts/
   hooks/                  slurm-prolog.sh · k8s-precap-job.yaml
